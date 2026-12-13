@@ -1,0 +1,29 @@
+name: ResolveIQ CI Tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: mock
+      EMBEDDING_PROVIDER: mock
+      VECTORSTORE_PROVIDER: local
+      JWT_SECRET: ci-test-secret-123456
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install core test dependencies
+        run: |
+          pip install --upgrade pip
+          pip install fastapi uvicorn jinja2 python-multipart pydantic-settings python-dotenv pypdf python-docx PyJWT pytest httpx
+      - name: Run pytest
+        run: pytest -v
+      - name: Run evaluation harness
+        run: python scripts/run_eval.py
