@@ -374,6 +374,9 @@ def get_tools():
 @router.get("/approvals")
 def api_list_approvals(status: Optional[str] = None, user: dict = Depends(get_optional_user)):
     items = list_approvals(status=status)
+    if user.get("role") == "employee":
+        uname = user.get("username", "")
+        items = [a for a in items if a.get("requested_by") == uname]
     return {"approvals": items}
 
 
@@ -388,9 +391,19 @@ def api_decide_approval(
         raise HTTPException(status_code=404, detail="Approval request not found")
     if apr["status"] != "pending":
         raise HTTPException(status_code=400, detail=f"Approval already decided ({apr['status']})")
-    # Tiered RBAC: IT Agents can approve software access, but password resets require Admin sign-off
-    if apr["tool_name"] == "reset_password" and user.get("role") == "it_agent":
-        raise HTTPException(status_code=403, detail="Only Admin may approve corporate password resets.")
+    # Tiered RBAC: Employees cannot self-approve; IT Agents can approve software access; Admin required for password resets
+    role = user.get("role", "employee")
+    if payload.decision == "approved":
+        if role == "employee":
+            raise HTTPException(
+                status_code=403,
+                detail="Employees cannot self-approve risky actions. An IT Agent or Admin must approve.",
+            )
+        if apr["tool_name"] == "reset_password" and role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Only Admin may approve corporate password resets.",
+            )
 
     decider = user.get("username", "demo-approver")
     if payload.decision == "approved":

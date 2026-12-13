@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 IntentType = Literal[
     "greeting",
+    "capabilities",
     "how_to",
     "incident",
     "access_request",

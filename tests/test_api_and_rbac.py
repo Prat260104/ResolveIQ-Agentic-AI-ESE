@@ -172,3 +172,26 @@ def test_overview_debug_retrieve_and_admin_settings_endpoints():
     # Restore original setting
     client.patch("/api/admin/settings", json={"top_k": orig_top_k}, headers=admin_headers)
 
+
+def test_employee_cannot_self_approve_risky_action_but_can_cancel():
+    emp_headers = _login("alex.employee", "demo123")
+    r = client.post("/api/chat", json={"question": "Reset password for alex.employee"}, headers=emp_headers)
+    apr_id = r.json()["pending_approval"]["approval_id"]
+
+    # Self-approval must be blocked with 403
+    assert client.post(
+        f"/api/approvals/{apr_id}/decide",
+        json={"decision": "approved"},
+        headers=emp_headers,
+    ).status_code == 403
+
+    # Requester can cancel/reject their own request
+    cancel_res = client.post(
+        f"/api/approvals/{apr_id}/decide",
+        json={"decision": "rejected", "note": "Cancelled by requester"},
+        headers=emp_headers,
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["approval"]["status"] == "rejected"
+
+

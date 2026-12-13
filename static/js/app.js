@@ -215,14 +215,28 @@
     enterAppShell();
   }
 
-  function logout(silent = false) {
-    if (state.abortController) {
+  function resetChatUI() {
+    if (state.isStreaming && state.abortController) {
       state.abortController.abort();
       state.abortController = null;
     }
+    setStreamingUI(false);
+    state.threadId = null;
+    const box = $("chatMessages");
+    if (box) {
+      qsa(".msg-card", box).forEach((n) => n.remove());
+      $("emptyState")?.classList.remove("hidden");
+    }
+    if ($("questionInput")) $("questionInput").value = "";
+    resetPipelineUI();
+  }
+
+  function logout(silent = false) {
+    resetChatUI();
     state.token = "";
     state.user = null;
-    state.threadId = null;
+    state.kbCache = [];
+    updatePendingBadgeCount(0);
     localStorage.removeItem("resolveiq_token");
     localStorage.removeItem("resolveiq_user");
     $("appShell")?.classList.add("hidden");
@@ -232,6 +246,7 @@
 
   function enterAppShell() {
     if (!state.user) return;
+    resetChatUI();
     $("loginView")?.classList.add("hidden");
     $("appShell")?.classList.remove("hidden");
 
@@ -458,14 +473,7 @@
     });
 
     $("clearThreadBtn")?.addEventListener("click", () => {
-      if (state.isStreaming) stopChatStream();
-      state.threadId = null;
-      const box = $("chatMessages");
-      if (box) {
-        qsa(".msg-card", box).forEach((n) => n.remove());
-        $("emptyState")?.classList.remove("hidden");
-      }
-      resetPipelineUI();
+      resetChatUI();
       showToast("Started a fresh conversation");
     });
 
@@ -773,6 +781,13 @@
 
     if (data.pending_approval && card) {
       const ap = data.pending_approval;
+      const role = state.user?.role || "employee";
+      const canApprove =
+        role === "admin" || (role === "it_agent" && ap.tool_name !== "reset_password");
+      const reqNote =
+        ap.tool_name === "reset_password"
+          ? "Sent to IT Admin Approvals Queue (Admin sign-off required)."
+          : "Sent to IT Operations Approvals Queue (IT Agent or Admin sign-off required).";
       const box = document.createElement("div");
       box.className = "approval-inline-card";
       box.innerHTML = `
@@ -781,9 +796,10 @@
           <span class="badge badge-amber">${escapeHtml((ap.risk_level || "write").toUpperCase())}</span>
         </div>
         <pre class="code-block">${escapeHtml(JSON.stringify(ap.args || ap.tool_args || {}, null, 2))}</pre>
+        ${canApprove ? "" : `<div class="muted small" style="margin-bottom:6px;">${escapeHtml(reqNote)}</div>`}
         <div class="approval-btns">
-          <button type="button" class="btn btn-primary btn-sm" data-decide="approved">Approve &amp; Execute</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-decide="rejected">Reject</button>
+          ${canApprove ? `<button type="button" class="btn btn-primary btn-sm" data-decide="approved">Approve &amp; Execute</button>` : ""}
+          <button type="button" class="btn btn-secondary btn-sm" data-decide="rejected">${canApprove ? "Reject" : "Cancel Request"}</button>
         </div>
       `;
       box.querySelectorAll("[data-decide]").forEach((btn) => {
@@ -851,6 +867,7 @@
   function initTickets() {
     $("openTicketModalBtn")?.addEventListener("click", () => openModal("ticketModal"));
     $("refreshTicketsBtn")?.addEventListener("click", loadTickets);
+    $("refreshMyApprovalsBtn")?.addEventListener("click", loadMyApprovals);
     $("ticketStatusFilter")?.addEventListener("change", loadTickets);
     $("ticketPriorityFilter")?.addEventListener("change", loadTickets);
     $("ticketMineFilter")?.addEventListener("change", loadTickets);
@@ -892,14 +909,13 @@
       const data = await apiFetch(`/api/tickets?${params.toString()}`);
       const list = data.tickets || [];
       const tbody = $("ticketsTableBody");
-      if (!tbody) return;
-      if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="muted small">No tickets match filters.</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = list
-        .map(
-          (t) => `
+      if (tbody) {
+        if (!list.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="muted small">No tickets match filters.</td></tr>`;
+        } else {
+          tbody.innerHTML = list
+            .map(
+              (t) => `
           <tr class="clickable-row" data-tid="${escapeHtml(t.ticket_id)}">
             <td><code>${escapeHtml(t.ticket_id)}</code></td>
             <td>${escapeHtml(t.title)}</td>
@@ -912,14 +928,76 @@
         )
         .join("");
 
-      tbody.querySelectorAll("tr[data-tid]").forEach((row) => {
-        row.addEventListener("click", () => {
-          const item = list.find((x) => x.ticket_id === row.getAttribute("data-tid"));
-          if (item) openTicketDrawer(item);
+          tbody.querySelectorAll("tr[data-tid]").forEach((row) => {
+            row.addEventListener("click", () => {
+              const item = list.find((x) => x.ticket_id === row.getAttribute("data-tid"));
+              if (item) openTicketDrawer(item);
+            });
+          });
+        }
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+    await loadMyApprovals();
+  }
+
+  async function loadMyApprovals() {
+    const tbody = $("myApprovalsTableBody");
+    if (!tbody) return;
+    try {
+      const data = await apiFetch("/api/approvals");
+      const list = data.approvals || [];
+      updatePendingBadgeCount(list.filter((a) => a.status === "pending").length);
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="muted small">No approval requests submitted yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list
+        .map((a) => {
+          let details = a.tool_args_json || "{}";
+          try {
+            const parsed = JSON.parse(details);
+            details = Object.entries(parsed)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(" · ");
+          } catch {
+            // leave raw string
+          }
+          return `
+            <tr>
+              <td><code>${escapeHtml(a.approval_id)}</code></td>
+              <td><code>${escapeHtml(a.tool_name)}</code></td>
+              <td class="small">${escapeHtml(details)}</td>
+              <td><span class="status-chip status-${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td>
+              <td>${escapeHtml(a.decided_by || "Pending Review")}</td>
+              <td class="small muted">${escapeHtml(a.decision_note || "—")}</td>
+              <td>${
+                a.status === "pending"
+                  ? `<button type="button" class="btn-xs" data-mycancel="${escapeHtml(a.approval_id)}">Cancel</button>`
+                  : ""
+              }</td>
+            </tr>`;
+        })
+        .join("");
+
+      tbody.querySelectorAll("[data-mycancel]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/api/approvals/${btn.getAttribute("data-mycancel")}/decide`, {
+              method: "POST",
+              body: JSON.stringify({ decision: "rejected", note: "Cancelled by requester" }),
+            });
+            showToast("Request cancelled", "success");
+            loadMyApprovals();
+            refreshPendingBadge();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
         });
       });
     } catch (err) {
-      showToast(err.message, "error");
+      tbody.innerHTML = `<tr><td colspan="7" class="error-text small">${escapeHtml(err.message)}</td></tr>`;
     }
   }
 
@@ -1238,6 +1316,7 @@
     try {
       const data = await apiFetch("/api/approvals");
       const list = data.approvals || [];
+      updatePendingBadgeCount(list.filter((a) => a.status === "pending").length);
       const box = $("approvalsList");
       if (!box) return;
       if (!list.length) {
@@ -1258,10 +1337,19 @@
             <pre class="code-block">${escapeHtml(a.tool_args_json || "{}")}</pre>
             ${
               a.status === "pending"
-                ? `<div class="approval-btns">
-                     <button type="button" class="btn btn-primary btn-sm" data-ap="${escapeHtml(a.approval_id)}" data-dec="approved">Approve</button>
-                     <button type="button" class="btn btn-secondary btn-sm" data-ap="${escapeHtml(a.approval_id)}" data-dec="rejected">Reject</button>
-                   </div>`
+                ? (() => {
+                    const role = state.user?.role || "employee";
+                    const canApprove =
+                      role === "admin" || (role === "it_agent" && a.tool_name !== "reset_password");
+                    return `<div class="approval-btns">
+                      ${
+                        canApprove
+                          ? `<button type="button" class="btn btn-primary btn-sm" data-ap="${escapeHtml(a.approval_id)}" data-dec="approved">Approve</button>`
+                          : `<span class="badge badge-amber">Admin Sign-off Required</span>`
+                      }
+                      <button type="button" class="btn btn-secondary btn-sm" data-ap="${escapeHtml(a.approval_id)}" data-dec="rejected">Reject</button>
+                    </div>`;
+                  })()
                 : `<div class="mono-sm muted">Decided by ${escapeHtml(a.decided_by || "-")} · ${escapeHtml(a.decision_note || "")}</div>`
             }
           </div>`
@@ -1301,11 +1389,13 @@
 
       const kpiBox = $("opsKpis");
       if (kpiBox) {
+        const pendingCount = metrics.approvals?.pending ?? 0;
+        updatePendingBadgeCount(pendingCount);
         const cards = [
           { label: "Total Requests", value: metrics.total_queries ?? 0 },
-          { label: "Deflection Rate", value: `${metrics.deflection_rate_pct ?? 0}%` },
+          { label: "Deflection Rate", value: `${metrics.resolution_rate_pct ?? 0}%` },
           { label: "Avg Latency", value: `${metrics.avg_latency_ms ?? 0} ms` },
-          { label: "Pending Approvals", value: metrics.pending_approvals ?? 0 },
+          { label: "Pending Approvals", value: pendingCount },
         ];
         kpiBox.innerHTML = cards
           .map(
@@ -1318,12 +1408,12 @@
 
       const gapsBody = $("gapsTableBody");
       if (gapsBody) {
-        const gaps = gapsData.knowledge_gaps || [];
+        const gaps = gapsData.gaps || gapsData.knowledge_gaps || [];
         gapsBody.innerHTML = gaps.length
           ? gaps
               .map(
                 (g) =>
-                  `<tr><td class="mono-sm muted">${escapeHtml((g.timestamp || "").slice(0, 16))}</td><td>${escapeHtml(g.user)}</td><td><span class="badge-mini">${escapeHtml(g.source_used)}</span></td><td>${escapeHtml(g.question)}</td></tr>`
+                  `<tr><td class="mono-sm muted">${escapeHtml((g.timestamp || "").slice(0, 16))}</td><td>${escapeHtml(g.user)}</td><td><span class="badge-mini">${escapeHtml(g.reason || g.source_used || "-")}</span></td><td>${escapeHtml(g.question)}</td></tr>`
               )
               .join("")
           : `<tr><td colspan="4" class="muted small">No knowledge gaps logged yet.</td></tr>`;
@@ -1336,7 +1426,7 @@
           ? fbs
               .map(
                 (f) =>
-                  `<tr><td class="mono-sm muted">${escapeHtml((f.created_at || "").slice(0, 16))}</td><td>${escapeHtml(f.user)}</td><td>${escapeHtml(f.rating)}</td><td>${escapeHtml(f.comment || "-")}</td></tr>`
+                  `<tr><td class="mono-sm muted">${escapeHtml((f.created_at || f.timestamp || "").slice(0, 16))}</td><td>${escapeHtml(f.user)}</td><td>${escapeHtml(f.rating)}</td><td>${escapeHtml(f.comment || "-")}</td></tr>`
               )
               .join("")
           : `<tr><td colspan="4" class="muted small">No feedback submitted yet.</td></tr>`;
@@ -1353,38 +1443,55 @@
 
     if (srcCanvas) {
       state.charts.source?.destroy();
-      const sb = metrics.source_breakdown || {};
+      const kb = Number(metrics.kb_hits) || 0;
+      const web = Number(metrics.web_fallbacks) || 0;
+      const direct = Number(metrics.direct_answers) || 0;
+      const abst = Number(metrics.abstained) || 0;
+      const total = kb + web + direct + abst;
       state.charts.source = new Chart(srcCanvas, {
         type: "doughnut",
         data: {
-          labels: Object.keys(sb).length ? Object.keys(sb) : ["kb", "web", "direct"],
+          labels: ["Private KB", "Web Fallback", "Direct", "Abstained"],
           datasets: [
             {
-              data: Object.keys(sb).length ? Object.values(sb) : [1, 0, 0],
+              data: total ? [kb, web, direct, abst] : [1, 0, 0, 0],
               backgroundColor: ["#0f766e", "#d97706", "#2563eb", "#dc2626"],
             },
           ],
         },
-        options: { responsive: true, plugins: { legend: { position: "bottom" } } },
+        options: {
+          responsive: true,
+          plugins: { legend: { position: "bottom" } },
+        },
       });
     }
 
     if (catCanvas) {
       state.charts.category?.destroy();
-      const cats = metrics.top_categories || {};
+      const cats = Array.isArray(metrics.top_categories)
+        ? metrics.top_categories
+        : Object.entries(metrics.top_categories || {}).map(([category, count]) => ({
+            category,
+            count,
+          }));
       state.charts.category = new Chart(catCanvas, {
         type: "bar",
         data: {
-          labels: Object.keys(cats).length ? Object.keys(cats) : ["General"],
+          labels: cats.length ? cats.map((c) => c.category) : ["No data"],
           datasets: [
             {
               label: "Tickets",
-              data: Object.keys(cats).length ? Object.values(cats) : [0],
+              data: cats.length ? cats.map((c) => c.count) : [0],
               backgroundColor: "#0f766e",
+              borderRadius: 6,
             },
           ],
         },
-        options: { responsive: true, plugins: { legend: { display: false } } },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
       });
     }
   }

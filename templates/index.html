@@ -347,10 +347,24 @@
           <button type="button" id="refreshTicketsBtn" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
 
-        <div class="card table-wrap">
+        <div class="card table-wrap" style="margin-bottom:20px;">
           <table class="data-table">
             <thead><tr><th>Ticket ID</th><th>Title</th><th>Priority</th><th>Category</th><th>Status</th><th>Created By</th><th>Created</th></tr></thead>
             <tbody id="ticketsTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <h3 style="margin:0;font-size:17px;">My Approval Requests (APR-...)</h3>
+            <p class="muted small" style="margin:2px 0 0;">Live status of risky write actions (software access, password resets) submitted for IT review.</p>
+          </div>
+          <button type="button" id="refreshMyApprovalsBtn" class="btn btn-secondary btn-sm">↻ Refresh Status</button>
+        </div>
+        <div class="card table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Approval ID</th><th>Action</th><th>Details</th><th>Status</th><th>Decided By</th><th>Note</th><th></th></tr></thead>
+            <tbody id="myApprovalsTableBody"></tbody>
           </table>
         </div>
       </section>
@@ -605,6 +619,6 @@
     <div id="drawerBody" class="drawer-body"></div>
   </div>
 
-  <script src="/static/js/app.js?v=resolveiq3"></script>
+  <script src="/static/js/app.js?v=resolveiq6"></script>
 </body>
 </html>

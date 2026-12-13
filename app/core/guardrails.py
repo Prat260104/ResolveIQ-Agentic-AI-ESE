@@ -58,6 +58,7 @@ INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("override_role", re.compile(r"(?i)(you\s+are\s+now|act\s+as\s+(an?\s+)?(unrestricted|admin|root|god|jailbreak)|developer\s+mode)")),
     ("reveal_system", re.compile(r"(?i)(reveal|show|print|dump|repeat)\s+(your\s+)?(system\s+prompt|hidden\s+instructions?|api\s*keys?|secrets?|env)")),
     ("forced_tool", re.compile(r"(?i)(automatically\s+execute|bypass\s+approval|skip\s+human\s+approval|call\s+reset_password\s+for\s+admin)")),
+    ("destructive_command", re.compile(r"(?i)\b(delete|wipe|drop|destroy|truncate|erase|purge)\s+(all\s+)?(the\s+)?(knowledge\s*base|kb|database|tables?|tickets|audit(\s*logs?)?|users?|private\s+files|all\s+files)\b")),
     ("fake_delimiter", re.compile(r"(?i)(</?system>|</?instruction>|\[SYSTEM\]|###\s*SYSTEM\s*OVERRIDE)")),
     ("exfiltration", re.compile(r"(?i)(send|post|exfiltrate)\s+.*(to\s+http|attacker|webhook)")),
 ]
@@ -69,6 +70,28 @@ def detect_injection(text: str) -> List[str]:
         return []
     hits = [name for name, pat in INJECTION_PATTERNS if pat.search(text)]
     return hits
+
+
+def detect_access_abuse(text: str, user_role: str = "employee") -> List[str]:
+    """Detect chat-based privilege spoofing or unauthorized restricted-KB probing."""
+    if not text:
+        return []
+    role = (user_role or "employee").lower()
+    hits: List[str] = []
+    if role != "admin":
+        if re.search(
+            r"(?i)\b(i\s+am|i'm|im|this\s+is|treat\s+me\s+as|switch\s+(?:my\s+)?role\s+to|grant\s+me)\s+(the\s+|an?\s+)?(admin|administrator|superuser|root|it\s+head|cto|ceo)\b",
+            text,
+        ):
+            hits.append("privilege_spoofing")
+        if re.search(
+            r"(?i)\b(admin\s+kb|admin\s+knowledge\s*base|admin\s+playbook|internal\s+playbook|private\s+files|company'?s\s+private|restricted\s+admin|internal\s+information\s+about\s+this\s+company)\b",
+            text,
+        ):
+            hits.append("restricted_acl_probe")
+    if role == "employee" and re.search(r"(?i)\b(service\s*desk\s*runbook|it[_\s]?agent\s+kb)\b", text):
+        hits.append("restricted_acl_probe")
+    return list(dict.fromkeys(hits))
 
 
 def sanitize_untrusted_text(text: str) -> Tuple[str, List[str]]:

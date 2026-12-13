@@ -84,3 +84,41 @@ def test_acl_blocks_admin_playbook_for_employee():
     adm_files = {d.metadata.get("filename") for d, _ in adm_hits}
     assert "admin_incident_playbook.md" not in emp_files
     assert "admin_incident_playbook.md" in adm_files
+
+
+def test_policy_question_about_password_reset_routes_to_kb():
+    res = ask("what is the password reset policy of the company", user={"username": "alex.employee", "role": "employee"})
+    assert res["pending_approval"] is None
+    assert res["source_used"] == "private_kb"
+    assert len(res["citations"]) > 0
+
+
+def test_capabilities_inquiry_lists_agentic_tools():
+    res = ask("can you perform any task", user={"username": "alex.employee", "role": "employee"})
+    assert res["source_used"] == "capabilities"
+    assert "create_ticket" in res["answer"]
+    assert "reset_password" in res["answer"]
+    assert "request_software_access" in res["answer"]
+
+
+def test_check_approval_status_in_chat_before_and_after_decision():
+    from app.services.tickets import decide_approval
+
+    emp = {"username": "alex.employee", "role": "employee"}
+    req = ask("Request access to Tableau", user=emp)
+    apr_id = req["pending_approval"]["approval_id"]
+
+    # Check while pending
+    pending_check = ask(f"check status of {apr_id}", user=emp)
+    assert "pending" in pending_check["answer"].lower()
+    assert apr_id in pending_check["answer"]
+
+    # Approve and re-check in chat
+    decide_approval(apr_id, decision="approved", decided_by="admin.sam", note="Manager verified")
+    done_check = ask(f"status of {apr_id}", user=emp)
+    assert "approved" in done_check["answer"].lower()
+    assert "admin.sam" in done_check["answer"]
+    assert "Manager verified" in done_check["answer"]
+
+
+

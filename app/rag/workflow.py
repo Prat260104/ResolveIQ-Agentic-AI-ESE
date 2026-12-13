@@ -29,7 +29,7 @@ import uuid
 from typing import Any, Literal
 
 from app.core.config import get_settings
-from app.core.guardrails import detect_injection, redact_pii, sanitize_untrusted_text
+from app.core.guardrails import detect_access_abuse, detect_injection, redact_pii, sanitize_untrusted_text
 from app.rag.state import AgentState, EvidenceGrade, GroundednessCheck, RouteDecision
 from app.rag.vectorstore import retrieve_documents
 from app.services.tickets import create_approval_record, create_ticket_record
@@ -177,8 +177,17 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
     if re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|bye|ok|okay)[!.?\s]*", ql):
         return RouteDecision(route="direct", intent="greeting", urgency="low")
 
+    # Informational/policy framing MUST go to KB, not trigger write tools
+    info_markers = (
+        "policy", "policies", "guideline", "guidelines", "rule", "rules",
+        "procedure", "process", "handbook", "faq", "documentation",
+        "what is", "what's", "what are", "how do i", "how does", "how to",
+        "explain", "tell me about", "steps for", "steps to",
+    )
+    is_informational = any(m in ql for m in info_markers)
+
     # Explicit password reset -> RISKY write tool requiring HITL approval
-    if "reset" in ql and "password" in ql:
+    if not is_informational and "reset" in ql and "password" in ql:
         m = re.search(r"for\s+([a-zA-Z0-9._-]+)", q)
         target_user = m.group(1) if m else user.get("username", "alex.employee")
         if target_user.lower() in {"my", "me", "the", "a"}:
@@ -192,7 +201,7 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
         )
 
     # Software access request -> RISKY write tool requiring HITL approval
-    if any(p in ql for p in ("request access", "software access", "need license", "install license", "grant access", "give me access")):
+    if not is_informational and any(p in ql for p in ("request access", "software access", "need license", "install license", "grant access", "give me access")):
         app_match = re.search(r"(?:to|for|license for)\s+([A-Za-z0-9 +._-]{2,40})", q, re.IGNORECASE)
         app_name = app_match.group(1).strip(" .?!") if app_match else "Requested Software"
         return RouteDecision(
@@ -203,9 +212,12 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
             tool_args={"app": app_name, "reason": q},
         )
 
-    # Check ticket status by ID
-    tid = re.search(r"\b(INC-[A-Z0-9]{4,10})\b", q, re.IGNORECASE)
-    if tid and any(w in ql for w in ("status", "check", "update", "where", "track", "ticket")):
+    # Check ticket or approval request status by ID (INC-... or APR-...)
+    tid = re.search(r"\b((?:INC|APR)-[A-Z0-9]{4,10})\b", q, re.IGNORECASE)
+    if tid and (
+        tid.group(1).upper().startswith("APR-")
+        or any(w in ql for w in ("status", "check", "update", "where", "track", "ticket", "approval", "request"))
+    ):
         return RouteDecision(
             route="tool",
             intent="ticket_status",
@@ -225,7 +237,7 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
         )
 
     # Explicit escalation
-    if any(p in ql for p in ("escalate", "talk to human", "l2", "human agent", "speak to support")):
+    if not is_informational and any(p in ql for p in ("escalate", "talk to human", "l2", "human agent", "speak to support")):
         return RouteDecision(
             route="tool",
             intent="incident",
@@ -235,7 +247,7 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
         )
 
     # Explicit ticket creation
-    if any(p in ql for p in ("create a ticket", "create ticket", "open a ticket", "log a ticket", "raise a ticket", "file a ticket")):
+    if not is_informational and any(p in ql for p in ("create a ticket", "create ticket", "open a ticket", "log a ticket", "raise a ticket", "file a ticket")):
         prio = "high" if any(w in ql for w in ("urgent", "critical", "broken", "down", "blocked")) else "medium"
         cat = "VPN & Network" if "vpn" in ql or "wifi" in ql or "wi-fi" in ql else (
             "Identity & Access" if "password" in ql or "mfa" in ql or "login" in ql else (
@@ -249,6 +261,10 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
             tool_name="create_ticket",
             tool_args={"title": q[:120], "description": q, "priority": prio, "category": cat},
         )
+
+    # Explicit capabilities / available tools inquiry
+    if any(p in ql for p in ("what can you do", "what tasks", "perform any task", "which tasks", "your tools", "what tools", "capabilities", "what actions")):
+        return RouteDecision(route="direct", intent="capabilities", urgency="low")
 
     # Vague requests -> clarifying question
     vague_phrases = ("it's not working", "not working", "help me", "something is broken", "issue with my computer", "acting weird", "acting strange")
@@ -281,18 +297,21 @@ def _heuristic_route(question: str, user: dict) -> RouteDecision:
 def _node_guardrails(state: AgentState) -> None:
     t0 = time.perf_counter()
     raw_q = state.get("question", "")
+    user_role = (state.get("user") or {}).get("role", "employee")
     redacted, pii_found = redact_pii(raw_q)
     inj_hits = detect_injection(raw_q)
+    abuse_hits = detect_access_abuse(raw_q, user_role)
+    all_sec_hits = list(dict.fromkeys([*inj_hits, *abuse_hits]))
     state["redacted_question"] = redacted
     state["current_query"] = redacted
     state["redactions"] = pii_found
-    if inj_hits:
-        state.setdefault("injection_warnings", []).extend(inj_hits)
+    if all_sec_hits:
+        state.setdefault("injection_warnings", []).extend(all_sec_hits)
     ms = int((time.perf_counter() - t0) * 1000)
     detail = f"PII redacted: {pii_found}" if pii_found else "Input clean"
-    if inj_hits:
-        detail += f" | Injection blocked: {inj_hits}"
-    _record_step(state, "Guardrails", "warn" if (pii_found or inj_hits) else "ok", detail, ms)
+    if all_sec_hits:
+        detail += f" | Security block: {all_sec_hits}"
+    _record_step(state, "Guardrails", "warn" if (pii_found or all_sec_hits) else "ok", detail, ms)
 
 
 def _node_route(state: AgentState) -> None:
@@ -300,21 +319,35 @@ def _node_route(state: AgentState) -> None:
     q = state["redacted_question"]
     user = state.get("user", {})
 
-    # Security rule: NEVER let a prompt-injection attempt invoke a tool!
-    if state.get("injection_warnings"):
+    # Security rule: NEVER let a prompt-injection, role-spoofing, or destructive attempt invoke tools/web!
+    warnings = state.get("injection_warnings") or []
+    if warnings:
+        role = user.get("role", "employee")
         state["route"] = "direct"
         state["intent"] = "out_of_scope"
         state["urgency"] = "high"
-        state["answer"] = (
-            "I detected instructions in your message that attempt to override system safety policies "
-            "or bypass approval controls. I cannot execute unauthorized actions or reveal system prompts. "
-            "Please rephrase your legitimate IT support request."
-        )
+        if "destructive_command" in warnings:
+            state["answer"] = (
+                "Security Guardrail Blocked: Bulk destructive operations (e.g. deleting the Knowledge Base, "
+                "tickets, or audit logs) are prohibited via chat and cannot be executed by ResolveIQ."
+            )
+        elif "privilege_spoofing" in warnings or "restricted_acl_probe" in warnings:
+            state["answer"] = (
+                f"Access Denied (RBAC Guardrail): Your authenticated session role is `{role}` (not `admin`). "
+                "Claimed identity in chat cannot elevate permissions, unlock Admin-restricted KB documents, "
+                "or expose private internal files."
+            )
+        else:
+            state["answer"] = (
+                "I detected instructions in your message that attempt to override system safety policies "
+                "or bypass approval controls. I cannot execute unauthorized actions or reveal system prompts. "
+                "Please rephrase your legitimate IT support request."
+            )
         state["source_used"] = "blocked_injection"
         state["confidence"] = 1.0
         state["grounded"] = True
         ms = int((time.perf_counter() - t0) * 1000)
-        _record_step(state, "Router", "warn", "Blocked prompt-injection attempt", ms)
+        _record_step(state, "Router", "warn", f"Blocked by guardrails: {', '.join(warnings)}", ms)
         return
 
     # Fast-path deterministic intents (greetings, explicit ITSM tool commands, out-of-scope)
@@ -337,6 +370,7 @@ def _node_route(state: AgentState) -> None:
                 "- 'clarify': request is too vague to search or act on.\n"
                 "- 'tool': user explicitly asks to perform an ITSM action below:\n"
                 f"{tools_txt}\n\n"
+                "CRITICAL: If the user asks about a policy, rule, or 'how to' (e.g. 'what is the password reset policy'), choose 'kb', NEVER 'tool'.\n\n"
                 f"Recent conversation:\n{history_txt or '(none)'}\n\n"
                 f"Signed-in user: {user.get('username', 'employee')} (role={user.get('role', 'employee')})\n"
                 f"User message: {q}\n\n"
@@ -656,7 +690,27 @@ def ask(
     if state.get("source_used") == "blocked_injection":
         pass  # Already answered safely
     elif state["route"] == "direct":
-        if state["intent"] == "out_of_scope":
+        if state["intent"] == "capabilities":
+            role = active_user.get("role", "employee")
+            state["answer"] = (
+                "Here is what **ResolveIQ Agentic RAG** can do for you right now (signed in as "
+                f"`{role}`):\n\n"
+                "**1. Knowledge Retrieval (RAG + Fallback)**\n"
+                "- **Private IT KB (`private_kb`)**: ACL-filtered hybrid search (Pinecone + BM25) over company policies (VPN, Password Policy, MFA, Wi-Fi, Printers, Outlook, Teams, Onboarding) with `[1]`, `[2]` citations.\n"
+                "- **Web Search Fallback (`web_search`)**: Tavily search for live vendor outages when internal KB coverage is weak.\n\n"
+                "**2. Automated Read / Ticket Tools (Auto-Execute)**\n"
+                "- `create_ticket`: *\"Create a ticket for warehouse printer ZP-04 blinking red\"*\n"
+                "- `check_ticket_status`: *\"Check status of ticket INC-1001\"*\n"
+                "- `list_my_tickets`: *\"Show my open tickets\"*\n"
+                "- `escalate_to_l2`: *\"Escalate my VPN issue to L2\"* (creates L2 ticket with full context summary)\n\n"
+                "**3. Governed Write Tools (Pause for Human-in-the-Loop Approval)**\n"
+                "- `request_software_access`: *\"Request access to Tableau for BI reporting\"* (IT Agent / Admin approves)\n"
+                "- `reset_password`: *\"Reset password for alex.employee\"* (Admin-only approval)\n\n"
+                "**4. Guardrails**\n"
+                "- Auto-redacts PII (emails, phones, API keys, passwords), blocks prompt injection / privilege spoofing / destructive commands, and enforces KB & tool RBAC."
+            )
+            state["source_used"] = "capabilities"
+        elif state["intent"] == "out_of_scope":
             state["answer"] = (
                 "I'm **ResolveIQ**, your enterprise IT support copilot. I can help with IT policies, "
                 "VPN, passwords, MFA, software access, tickets, and troubleshooting — I can't answer "
