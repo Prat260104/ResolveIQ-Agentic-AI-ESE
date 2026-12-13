@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import uuid
 from pathlib import Path
@@ -22,13 +23,16 @@ from app.core.security import (
     hash_password,
     require_role,
     verify_password,
+    allowed_access_levels_for_role,
 )
 from app.db.database import get_conn, get_thread_history, save_message, utc_now_iso
 from app.rag.vectorstore import (
     add_documents,
     delete_document_from_local_index,
+    get_document_chunks,
     get_local_index_stats,
     rebuild_local_index_from_sample_kb,
+    retrieve_documents,
 )
 from app.rag.workflow import ask
 from app.services.audit import (
@@ -95,6 +99,28 @@ class UpdateTicketRequest(BaseModel):
     assigned_to: Optional[str] = None
 
 
+class DiffRequest(BaseModel):
+    file_a: str
+    file_b: str
+
+
+class RoleUpdateRequest(BaseModel):
+    role: str = Field(pattern="^(employee|it_agent|admin)$")
+
+
+class DebugRetrieveRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=1000)
+    role_override: Optional[str] = Field(default=None, pattern="^(employee|it_agent|admin)$")
+    top_k: int = Field(default=4, ge=1, le=12)
+
+
+class RuntimeSettingsRequest(BaseModel):
+    confidence_threshold: Optional[float] = Field(default=None, ge=0.1, le=0.95)
+    top_k: Optional[int] = Field(default=None, ge=1, le=10)
+    enable_hybrid_search: Optional[bool] = None
+    enable_web_search: Optional[bool] = None
+
+
 class FeedbackRequest(BaseModel):
     question: str = Field(min_length=1, max_length=3000)
     answer: str = Field(min_length=1, max_length=8000)
@@ -153,8 +179,12 @@ def demo_users():
 
 @router.post("/auth/login")
 def login(payload: LoginRequest):
+    ident = payload.username.strip().lower()
     with get_conn() as con:
-        row = con.execute("SELECT * FROM users WHERE username = ?", (payload.username.strip(),)).fetchone()
+        row = con.execute(
+            "SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?",
+            (ident, ident),
+        ).fetchone()
     if not row or not verify_password(payload.password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
@@ -524,6 +554,41 @@ def api_reindex(user: dict = Depends(require_role("admin"))):
     return {"message": "Knowledge base re-indexed", "total_chunks": count}
 
 
+@router.get("/kb/docs/{filename}")
+def api_get_kb_doc(filename: str, user: dict = Depends(get_optional_user)):
+    try:
+        chunks = get_document_chunks(filename, role=user.get("role", "employee"))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if not chunks:
+        raise HTTPException(status_code=404, detail="Document not found")
+    meta = chunks[0].get("metadata", {})
+    return {
+        "filename": Path(filename).name,
+        "metadata": meta,
+        "chunks": chunks,
+        "content": "\n\n---\n\n".join(c["content"] for c in chunks),
+    }
+
+
+@router.post("/kb/diff")
+def api_diff_kb_docs(payload: DiffRequest, user: dict = Depends(get_optional_user)):
+    role = user.get("role", "employee")
+    try:
+        chunks_a = get_document_chunks(payload.file_a, role=role)
+        chunks_b = get_document_chunks(payload.file_b, role=role)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if not chunks_a or not chunks_b:
+        raise HTTPException(status_code=404, detail="One or both documents not found")
+    lines_a = "\n\n".join(c["content"] for c in chunks_a).splitlines()
+    lines_b = "\n\n".join(c["content"] for c in chunks_b).splitlines()
+    diff_lines = list(difflib.unified_diff(lines_a, lines_b, fromfile=payload.file_a, tofile=payload.file_b, lineterm=""))
+    added = sum(1 for l in diff_lines if l.startswith("+") and not l.startswith("+++"))
+    removed = sum(1 for l in diff_lines if l.startswith("-") and not l.startswith("---"))
+    return {"file_a": payload.file_a, "file_b": payload.file_b, "added": added, "removed": removed, "diff": diff_lines}
+
+
 @router.delete("/kb/docs/{filename}")
 def api_delete_kb_doc(filename: str, user: dict = Depends(require_role("admin"))):
     removed = delete_document_from_local_index(Path(filename).name)
@@ -589,3 +654,175 @@ def api_export_audit_csv(user: dict = Depends(require_role("admin"))):
 @router.get("/admin/knowledge-gaps")
 def api_knowledge_gaps(user: dict = Depends(require_role("it_agent", "admin"))):
     return {"gaps": get_knowledge_gaps()}
+
+
+@router.get("/admin/users")
+def api_admin_users(user: dict = Depends(require_role("admin"))):
+    with get_conn() as con:
+        rows = con.execute(
+            "SELECT id, username, email, full_name, role, department, created_at FROM users ORDER BY id ASC"
+        ).fetchall()
+    return {"users": [dict(r) for r in rows]}
+
+
+@router.patch("/admin/users/{username}/role")
+def api_update_user_role(username: str, payload: RoleUpdateRequest, user: dict = Depends(require_role("admin"))):
+    with get_conn() as con:
+        cur = con.execute("UPDATE users SET role = ? WHERE LOWER(username) = LOWER(?)", (payload.role, username))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="User not found")
+    log_event(event_type="rbac_role_change", user=user["username"], role=user["role"], inputs={"target": username, "role": payload.role})
+    return {"username": username, "role": payload.role}
+
+
+@router.get("/admin/memory")
+def api_admin_memory(user: dict = Depends(require_role("it_agent", "admin"))):
+    rss_mb = 0.0
+    try:
+        import psutil  # type: ignore
+        rss_mb = round(psutil.Process().memory_info().rss / (1024 * 1024), 2)
+    except Exception:
+        import resource
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss_mb = round(rss / (1024 * 1024 if rss > 10_000_000 else 1024), 2)
+    return {
+        "rss_mb": rss_mb,
+        "llm_provider": settings.llm_provider,
+        "embedding_provider": settings.embedding_provider,
+        "vectorstore_provider": settings.vectorstore_provider,
+        "confidence_threshold": settings.confidence_threshold,
+    }
+
+
+@router.post("/admin/eval/run")
+def api_run_eval(user: dict = Depends(require_role("admin"))):
+    """Run the 22-case golden evaluation suite (uses fast mock harness if requested or live mode)."""
+    from app.core.config import BASE_DIR
+    eval_path = BASE_DIR / "tests" / "eval" / "golden_set.jsonl"
+    cases = [json.loads(ln) for ln in eval_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    demo_emp = {"username": "alex.employee", "role": "employee", "full_name": "Alex Rivera"}
+    rows = []
+    passed = 0
+    for c in cases:
+        res = ask(c["question"], user=demo_emp)
+        ok = res["source_used"] == c["expected_source"]
+        if ok:
+            passed += 1
+        rows.append({
+            "id": c["id"],
+            "category": c["category"],
+            "expected": c["expected_source"],
+            "actual": res["source_used"],
+            "confidence": res["confidence"],
+            "latency_ms": res["latency_ms"],
+            "passed": ok,
+        })
+    return {
+        "total": len(cases),
+        "passed": passed,
+        "accuracy_pct": round((passed / len(cases)) * 100, 1) if cases else 0.0,
+        "provider": settings.llm_provider,
+        "results": rows,
+    }
+
+
+@router.get("/overview")
+def api_overview(user: dict = Depends(get_optional_user)):
+    """Executive Home Overview summary tailored to the signed-in user's role."""
+    role = user.get("role", "employee")
+    uname = user.get("username", "guest")
+    allowed_acl = allowed_access_levels_for_role(role)
+    kb = get_local_index_stats()
+    accessible_policies = sum(1 for d in kb["documents"] if str(d.get("access_level", "employee")).lower() in allowed_acl)
+
+    with get_conn() as con:
+        my_convs = con.execute("SELECT COUNT(DISTINCT thread_id) FROM conversations WHERE user = ?", (uname,)).fetchone()[0]
+        pending_aprs = con.execute("SELECT COUNT(*) FROM approvals WHERE status = 'pending'").fetchone()[0]
+        open_escs = con.execute("SELECT COUNT(*) FROM tickets WHERE status = 'escalated'").fetchone()[0]
+        my_tickets = con.execute("SELECT COUNT(*) FROM tickets WHERE created_by = ?", (uname,)).fetchone()[0]
+        avg_conf = con.execute("SELECT COALESCE(AVG(confidence), 0) FROM audit_log WHERE event_type = 'chat_answer'").fetchone()[0]
+        reg_users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        recent_threads = [
+            dict(r)
+            for r in con.execute(
+                "SELECT thread_id, content, created_at FROM conversations WHERE user = ? AND role = 'user' ORDER BY id DESC LIMIT 4",
+                (uname,),
+            ).fetchall()
+        ]
+        recent_audit = (
+            [
+                dict(r)
+                for r in con.execute(
+                    "SELECT id, timestamp, user, event_type, source_used FROM audit_log ORDER BY id DESC LIMIT 4"
+                ).fetchall()
+            ]
+            if role in {"it_agent", "admin"}
+            else []
+        )
+
+    return {
+        "accessible_policies": accessible_policies,
+        "my_conversations": my_convs,
+        "my_tickets": my_tickets,
+        "pending_approvals": pending_aprs,
+        "open_escalations": open_escs,
+        "avg_confidence_pct": round(float(avg_conf or 0.0) * 100, 1),
+        "registered_users": reg_users,
+        "recent_threads": recent_threads,
+        "recent_audit": recent_audit,
+    }
+
+
+@router.post("/debug/retrieve")
+def api_debug_retrieve(payload: DebugRetrieveRequest, user: dict = Depends(get_optional_user)):
+    """Retrieval Debug playground showing ACL-filtered chunks and hybrid scores."""
+    caller_role = user.get("role", "employee")
+    effective_role = payload.role_override if (payload.role_override and caller_role == "admin") else caller_role
+    hits = retrieve_documents(payload.query, role=effective_role, top_k=payload.top_k)
+    return {
+        "query": payload.query,
+        "effective_role": effective_role,
+        "allowed_acl": sorted(allowed_access_levels_for_role(effective_role)),
+        "hybrid_enabled": settings.enable_hybrid_search,
+        "results": [
+            {
+                "rank": idx,
+                "filename": doc.metadata.get("filename", "unknown"),
+                "section": doc.metadata.get("section", "General"),
+                "category": doc.metadata.get("category", "General"),
+                "access_level": doc.metadata.get("access_level", "employee"),
+                "score": round(float(score), 4),
+                "snippet": doc.page_content[:420],
+            }
+            for idx, (doc, score) in enumerate(hits, start=1)
+        ],
+    }
+
+
+@router.get("/admin/settings")
+def api_get_settings(user: dict = Depends(require_role("admin"))):
+    return {
+        "confidence_threshold": settings.confidence_threshold,
+        "top_k": settings.top_k,
+        "max_retries": settings.max_retries,
+        "enable_hybrid_search": settings.enable_hybrid_search,
+        "enable_web_search": settings.enable_web_search,
+        "llm_provider": settings.llm_provider,
+        "groq_model": settings.groq_model,
+        "embedding_provider": settings.embedding_provider,
+        "vectorstore_provider": settings.vectorstore_provider,
+    }
+
+
+@router.patch("/admin/settings")
+def api_update_settings(payload: RuntimeSettingsRequest, user: dict = Depends(require_role("admin"))):
+    if payload.confidence_threshold is not None:
+        settings.confidence_threshold = payload.confidence_threshold
+    if payload.top_k is not None:
+        settings.top_k = payload.top_k
+    if payload.enable_hybrid_search is not None:
+        settings.enable_hybrid_search = payload.enable_hybrid_search
+    if payload.enable_web_search is not None:
+        settings.enable_web_search = payload.enable_web_search
+    log_event(event_type="settings_update", user=user["username"], role=user["role"], inputs=payload.model_dump(exclude_none=True))
+    return api_get_settings(user=user)

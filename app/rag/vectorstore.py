@@ -474,3 +474,17 @@ def get_local_index_stats() -> dict[str, Any]:
         "total_chunks": len(_local_chunks),
         "documents": sorted(by_file.values(), key=lambda d: d["filename"]),
     }
+
+
+def get_document_chunks(filename: str, role: str = "employee") -> list[dict[str, Any]]:
+    """Return all chunks for a document if the caller's role satisfies its ACL."""
+    _load_local_index(auto_seed=True)
+    allowed = allowed_access_levels_for_role(role)
+    safe_name = Path(filename).name
+    matches = [c for c in _local_chunks if c.get("metadata", {}).get("filename") == safe_name]
+    if not matches:
+        return []
+    permitted = [c for c in matches if str(c.get("metadata", {}).get("access_level", "employee")).lower() in allowed]
+    if not permitted:
+        raise PermissionError(f"Role '{role}' is not permitted to view '{safe_name}'.")
+    return permitted

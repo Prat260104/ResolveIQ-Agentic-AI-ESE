@@ -1,453 +1,610 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ResolveIQ — Enterprise IT Support Copilot</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d9488'/><path d='M9 17l5 5 9-11' stroke='%23ffffff' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <title>ResolveIQ — Enterprise IT Support Agentic RAG Copilot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 17l4.5 4.5L23 11' stroke='%23f59e0b' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=resolveiq3" />
 </head>
 <body>
-  <!-- Toast notifications -->
-  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
-
-  <!-- LOGIN / LANDING VIEW -->
-  <section id="loginView" class="login-screen">
-    <div class="login-card">
-      <div class="login-brand">
-        <div class="logo-mark" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/><path d="M9 12l2 2 4-4"/></svg>
+  <!-- =======================================================================
+       AUTH SCREEN
+       ======================================================================= -->
+  <div id="loginView" class="login-screen">
+    <div class="login-shell">
+      <div class="login-hero">
+        <div class="brand-lockup">
+          <div class="brand-mark">IQ</div>
+          <div>
+            <div class="brand-name">ResolveIQ</div>
+            <div class="brand-tag">ENTERPRISE IT COPILOT</div>
+          </div>
         </div>
-        <div>
-          <h1>ResolveIQ</h1>
-          <p class="tagline">Grounded answers. Governed actions. Faster resolution.</p>
+
+        <h1 class="hero-title">Grounded answers.<br />Governed actions.<br /><span>Faster IT resolution.</span></h1>
+        <p class="hero-lead">
+          Role-aware Agentic RAG copilot built with LangGraph, Hybrid Retrieval (Pinecone + BM25),
+          prompt-injection guardrails, and human-in-the-loop approvals for risky IT changes.
+        </p>
+
+        <div class="feature-pills">
+          <div class="fpill"><strong>Retrieve</strong><span>ACL-filtered KB + Tavily fallback</span></div>
+          <div class="fpill"><strong>Verify</strong><span>Groundedness check + citations</span></div>
+          <div class="fpill"><strong>Govern</strong><span>HITL approval &amp; full audit log</span></div>
+        </div>
+
+        <div class="demo-roles-box">
+          <div class="mono-label">ONE-CLICK DEMO ACCOUNTS</div>
+          <div class="demo-role-grid">
+            <button type="button" class="demo-role-btn" data-user="alex.employee" data-pass="demo123">
+              <div class="dr-top"><strong>Alex Rivera</strong><span class="badge badge-blue">Employee</span></div>
+              <span>Standard KB &amp; Tickets · <code>alex.employee</code></span>
+            </button>
+            <button type="button" class="demo-role-btn" data-user="priya.agent" data-pass="agent123">
+              <div class="dr-top"><strong>Priya Nair</strong><span class="badge badge-amber">IT Agent</span></div>
+              <span>Triage, Insights &amp; Software Approvals · <code>priya.agent</code></span>
+            </button>
+            <button type="button" class="demo-role-btn" data-user="admin.sam" data-pass="admin123">
+              <div class="dr-top"><strong>Sam Kapoor</strong><span class="badge badge-teal">Admin</span></div>
+              <span>Full RBAC, Audit CSV &amp; Eval Suite · <code>admin.sam</code></span>
+            </button>
+          </div>
         </div>
       </div>
 
-      <p class="login-sub">Enterprise IT Support Agentic RAG Copilot for <strong>NovaRetail</strong>. Sign in to test role-based KB access, human-in-the-loop approvals, and audit observability.</p>
+      <div class="auth-card">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tabBtnSignIn" class="auth-tab active">Sign In</button>
+          <button type="button" id="tabBtnSignUp" class="auth-tab">Create Account</button>
+        </div>
 
-      <div class="quick-roles">
-        <button type="button" class="role-card" data-user="alex.employee" data-pass="demo123">
-          <span class="role-pill employee">Employee</span>
-          <strong>Alex Rivera</strong>
-          <small>Store Ops • KB &amp; tickets</small>
-        </button>
-        <button type="button" class="role-card" data-user="priya.agent" data-pass="agent123">
-          <span class="role-pill agent">IT Agent</span>
-          <strong>Priya Nair</strong>
-          <small>Service Desk • Manage tickets</small>
-        </button>
-        <button type="button" class="role-card" data-user="admin.sam" data-pass="admin123">
-          <span class="role-pill admin">Admin</span>
-          <strong>Sam Kapoor</strong>
-          <small>IT Security • Full governance</small>
-        </button>
-      </div>
+        <form id="loginForm" class="stack-form">
+          <div class="field">
+            <label for="loginUsername">Username or Work Email</label>
+            <input id="loginUsername" type="text" placeholder="alex.employee or alex@novaretail.com" required />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" type="password" placeholder="••••••••" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg full">Sign In to ResolveIQ</button>
+          <button type="button" id="guestLoginBtn" class="btn btn-secondary btn-md full">Continue as Demo Employee (Guest)</button>
+        </form>
 
-      <div class="tabs" style="margin-bottom:14px;">
-        <button type="button" class="tab-btn active" id="tabBtnSignIn">Sign In</button>
-        <button type="button" class="tab-btn" id="tabBtnSignUp">Create Account</button>
-      </div>
-
-      <form id="loginForm" class="login-form">
-        <div class="form-row">
-          <label for="loginUsername">Username</label>
-          <input id="loginUsername" type="text" placeholder="alex.employee" autocomplete="username" required />
-        </div>
-        <div class="form-row">
-          <label for="loginPassword">Password</label>
-          <input id="loginPassword" type="password" placeholder="••••••••" autocomplete="current-password" required />
-        </div>
-        <button type="submit" class="btn-primary full">Sign In to ResolveIQ</button>
-        <button type="button" id="guestLoginBtn" class="btn-ghost full">Continue as Guest Employee</button>
-      </form>
-
-      <form id="registerForm" class="login-form hidden">
-        <div class="two-col">
-          <div class="form-row">
-            <label for="regFullName">Full Name</label>
-            <input id="regFullName" type="text" placeholder="Riya Sharma" required />
+        <form id="registerForm" class="stack-form hidden">
+          <div class="grid-2">
+            <div class="field"><label for="regFullName">Full Name</label><input id="regFullName" type="text" placeholder="Riya Sharma" required /></div>
+            <div class="field"><label for="regUsername">Username</label><input id="regUsername" type="text" placeholder="riya.sharma" required /></div>
           </div>
-          <div class="form-row">
-            <label for="regUsername">Username</label>
-            <input id="regUsername" type="text" placeholder="riya.sharma" pattern="[a-zA-Z0-9._-]{3,50}" required />
+          <div class="grid-2">
+            <div class="field"><label for="regEmail">Work Email</label><input id="regEmail" type="email" placeholder="riya@novaretail.com" required /></div>
+            <div class="field"><label for="regDepartment">Department</label><input id="regDepartment" type="text" value="Engineering" required /></div>
           </div>
-        </div>
-        <div class="two-col">
-          <div class="form-row">
-            <label for="regEmail">Work Email</label>
-            <input id="regEmail" type="email" placeholder="riya@novaretail.com" required />
-          </div>
-          <div class="form-row">
-            <label for="regDepartment">Department</label>
-            <input id="regDepartment" type="text" placeholder="Engineering" value="General" />
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="regPassword">Password</label>
-          <input id="regPassword" type="password" minlength="4" placeholder="At least 4 characters" required />
-        </div>
-        <button type="submit" class="btn-primary full">Create Employee Account</button>
-      </form>
-      <div class="login-footer">
-        <span>Retrieve (Cited KB) → Reason (Guardrails &amp; Grade) → Act (HITL Tools)</span>
+          <div class="field"><label for="regPassword">Password (min 6 chars)</label><input id="regPassword" type="password" minlength="6" placeholder="Create password" required /></div>
+          <button type="submit" class="btn btn-primary btn-lg full">Create Employee Account</button>
+          <p class="muted small" style="margin:0;">New sign-ups receive <code>employee</code> access. Admins can upgrade roles under Users &amp; RBAC.</p>
+        </form>
       </div>
     </div>
-  </section>
+  </div>
 
-  <!-- APP SHELL -->
+  <!-- =======================================================================
+       WORKSPACE SHELL
+       ======================================================================= -->
   <div id="appShell" class="app-shell hidden">
-    <!-- Sidebar -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-top">
         <div class="sidebar-brand">
-          <div class="logo-mark sm" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/><path d="M9 12l2 2 4-4"/></svg>
-          </div>
+          <div class="brand-mark sm">IQ</div>
           <div>
-            <div class="brand-name">ResolveIQ</div>
-            <div class="brand-sub">NovaRetail IT Copilot</div>
+            <div class="brand-name sm">ResolveIQ</div>
+            <div class="brand-sub">IT Service Copilot</div>
           </div>
         </div>
 
-        <nav class="nav-list" aria-label="Main navigation">
-          <button class="nav-item active" data-view="chat">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span>Copilot Chat</span>
+        <div class="nav-group-label">WORKSPACE</div>
+        <nav class="nav-list">
+          <button type="button" class="nav-item active" data-view="home">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span>Overview</span>
           </button>
-          <button class="nav-item" data-view="tickets">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            <span>ITSM Tickets</span>
+          <button type="button" class="nav-item" data-view="chat">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>AI Copilot</span>
           </button>
-          <button class="nav-item" data-view="knowledge">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <button type="button" class="nav-item" data-view="requests">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span>Support Tickets</span>
+          </button>
+          <button type="button" class="nav-item" data-view="knowledge">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
             <span>Knowledge Base</span>
-          </button>
-          <button class="nav-item agent-or-admin" data-view="admin">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            <span id="adminNavLabel">Admin Dashboard</span>
-            <span id="pendingBadge" class="nav-badge hidden">0</span>
           </button>
         </nav>
 
-        <div class="sidebar-card">
-          <h4>Agentic Pipeline</h4>
-          <ul class="mini-pipeline">
-            <li><span>1</span> Guardrails (PII + Injection)</li>
-            <li><span>2</span> Intent &amp; Urgency Router</li>
-            <li><span>3</span> Hybrid KB (Vector + BM25)</li>
-            <li><span>4</span> Grade → Web Fallback</li>
-            <li><span>5</span> Tools + HITL Approval</li>
-            <li><span>6</span> Groundedness Verify</li>
-          </ul>
-        </div>
+        <div class="nav-group-label agent-or-admin">IT OPERATIONS</div>
+        <nav class="nav-list agent-or-admin">
+          <button type="button" class="nav-item" data-view="inbox">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/></svg>
+            <span>Triage Board</span>
+          </button>
+          <button type="button" class="nav-item" data-view="approvals">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>Approvals Queue</span>
+            <span id="pendingBadge" class="nav-badge hidden">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="insights">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span>Analytics &amp; Gaps</span>
+          </button>
+        </nav>
+
+        <div class="nav-group-label admin-strict">GOVERNANCE</div>
+        <nav class="nav-list admin-strict">
+          <button type="button" class="nav-item" data-view="users">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Users &amp; RBAC</span>
+          </button>
+          <button type="button" class="nav-item" data-view="audit">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Audit Log</span>
+          </button>
+          <button type="button" class="nav-item" data-view="eval">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            <span>System &amp; Eval</span>
+          </button>
+        </nav>
       </div>
 
       <div class="sidebar-bottom">
-        <div class="user-chip">
-          <div id="userAvatar" class="avatar-circle">AR</div>
-          <div class="user-meta">
+        <div class="user-foot">
+          <div class="user-foot-top">
             <strong id="userName">Alex Rivera</strong>
-            <span id="userRole" class="role-label">employee</span>
+            <span id="userRoleBadge" class="badge badge-blue">EMPLOYEE</span>
           </div>
+          <div id="userMetaSub" class="mono-sm muted">Store Ops · @alex.employee</div>
         </div>
-        <button id="newChatBtn" class="btn-ghost sm full">+ New Conversation</button>
-        <button id="logoutBtn" class="btn-ghost sm full">Switch Account</button>
+        <button type="button" id="logoutBtn" class="btn btn-secondary btn-sm full">Sign out</button>
       </div>
     </aside>
 
-    <!-- Main Content -->
+    <!-- Main Column -->
     <div class="main-col">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="Toggle menu">☰</button>
-          <div>
-            <h2 id="viewTitle">Copilot Chat</h2>
-            <span class="topbar-sub">Private KB first • Web fallback • Governed actions</span>
+          <button type="button" id="mobileMenuBtn" class="btn-icon mobile-only" aria-label="Menu">☰</button>
+          <div class="breadcrumb">
+            <span class="muted">ResolveIQ</span>
+            <span class="sep">/</span>
+            <strong id="viewTitle">Overview</strong>
           </div>
         </div>
         <div class="topbar-right">
-          <span class="status-pill"><span class="dot"></span> <span id="providerStatus">Ready</span></span>
-          <button id="traceToggleBtn" class="icon-btn" title="Toggle Reasoning Trace" aria-label="Toggle trace">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
-          </button>
-          <button id="themeToggleBtn" class="icon-btn" title="Toggle Light/Dark theme" aria-label="Toggle theme">
-            <span id="themeIcon">☀️</span>
-          </button>
+          <span id="providerStatus" class="status-pill">● Ready</span>
+          <button type="button" id="cmdSearchBtn" class="btn btn-secondary btn-sm">Quick Jump <kbd>Ctrl+K</kbd></button>
+          <button type="button" id="themeToggleBtn" class="btn btn-secondary btn-sm"><span id="themeIcon">☾</span> <span id="themeLabel">Dark</span></button>
         </div>
       </header>
 
-      <!-- VIEW 1: CHAT -->
-      <section id="view-chat" class="view active chat-layout">
-        <div class="chat-column">
+      <!-- =================================================================
+           VIEW 1: OVERVIEW
+           ================================================================= -->
+      <section id="view-home" class="view active page-wrap">
+        <div class="page-head">
+          <div>
+            <div class="badge-row"><span id="homeRoleStamp" class="badge badge-teal">EMPLOYEE DESK</span></div>
+            <h1 id="homeGreeting" class="page-title">Welcome back, Alex</h1>
+            <p id="homeSubline" class="muted">Enterprise IT Support · Role-aware copilot workspace</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-md" data-go="chat">Open AI Copilot →</button>
+        </div>
+
+        <div id="homeKpiStrip" class="kpi-grid"></div>
+
+        <div class="two-col">
+          <div class="card panel-box">
+            <div class="panel-head"><h3>Recent Copilot Activity</h3></div>
+            <div id="homeRecentActivity" class="stack-list"></div>
+          </div>
+
+          <div class="card panel-box">
+            <div class="panel-head"><h3>Quick Actions</h3></div>
+            <div id="homeShortcuts" class="stack-list"></div>
+            <div id="homeAuditPreview" class="audit-preview hidden">
+              <div class="mono-label" style="margin:14px 0 6px;">LATEST AUDIT EVENTS</div>
+              <div id="homeAuditRows" class="audit-mini-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card panel-box architecture-note">
+          <div class="arch-grid">
+            <div>
+              <strong>Runtime Stack</strong>
+              <p class="muted small">FastAPI + LangGraph state machine, Groq LLM, Pinecone Serverless + BM25 Hybrid RRF, Tavily fallback, SQLite ITSM &amp; Audit.</p>
+            </div>
+            <div>
+              <strong>Prototype Scope</strong>
+              <p class="muted small">Uses SQLite mock ITSM and local JWT accounts in place of live ServiceNow/Jira &amp; corporate SSO. Write actions pause for human approval.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           VIEW 2: AI COPILOT CHAT
+           ================================================================= -->
+      <section id="view-chat" class="view desk-layout">
+        <div class="desk-main">
+          <div class="desk-subheader">
+            <div>
+              <h2 class="subhead-title">IT Copilot Desk</h2>
+              <div class="muted small">ACL-filtered KB retrieval · Tavily fallback · Governed write actions</div>
+            </div>
+            <div class="btn-group">
+              <button type="button" id="evidenceToggleBtn" class="btn btn-secondary btn-sm">Toggle Inspector</button>
+              <button type="button" id="clearThreadBtn" class="btn btn-primary btn-sm">+ New Chat</button>
+            </div>
+          </div>
+
           <div id="chatMessages" class="chat-messages">
-            <div class="empty-state" id="emptyState">
-              <div class="logo-mark lg">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/><path d="M9 12l2 2 4-4"/></svg>
+            <div id="emptyState" class="empty-state">
+              <div class="empty-hero">
+                <h3>How can ResolveIQ help today?</h3>
+                <p class="muted small">Ask a technical question, check ticket status, or trigger a governed IT action.</p>
               </div>
-              <h3>How can ResolveIQ help you today?</h3>
-              <p>Ask IT policy questions, troubleshoot issues, check tickets, or request governed actions with human approval.</p>
-              <div class="chip-grid">
-                <button class="prompt-chip" data-q="How do I connect to the company VPN from home?">🔒 Connect to VPN</button>
-                <button class="prompt-chip" data-q="Can IT support ask me to share my MFA code?">🛡️ MFA Security Policy</button>
-                <button class="prompt-chip" data-q="What is the latest Microsoft Teams outage guidance?">🌐 Teams Outage (Web Fallback)</button>
-                <button class="prompt-chip" data-q="Reset password for alex.employee">⚠️ Reset Password (HITL Approval)</button>
-                <button class="prompt-chip" data-q="Show my tickets">🎫 List My Tickets</button>
-                <button class="prompt-chip" data-q="Create a ticket for warehouse printer ZP-04 blinking red">➕ Create Support Ticket</button>
+              <div class="prompt-grid">
+                <button type="button" class="prompt-chip" data-q="How do I connect to the company VPN from home?">How do I connect to the company VPN from home?</button>
+                <button type="button" class="prompt-chip" data-q="Can IT support ask me to share my MFA code?">Can IT support ask me to share my MFA code?</button>
+                <button type="button" class="prompt-chip" data-q="What is the latest Microsoft Teams outage guidance?">Latest Microsoft Teams outage guidance (Web fallback)</button>
+                <button type="button" class="prompt-chip" data-q="Reset password for alex.employee">Reset password for alex.employee (HITL approval)</button>
+                <button type="button" class="prompt-chip" data-q="Create a ticket for warehouse printer ZP-04 blinking red">Create ticket for warehouse printer ZP-04</button>
+                <button type="button" class="prompt-chip" data-q="What are the Severity-1 containment steps in CrowdStrike Falcon?">Severity-1 containment steps (Admin ACL test)</button>
               </div>
             </div>
           </div>
 
-          <div class="composer-area">
+          <div class="composer-wrap">
             <form id="chatForm" class="composer-box">
-              <textarea id="questionInput" rows="1" placeholder="Ask an IT question or request an action… (Enter to send, Shift+Enter for newline)" maxlength="3000"></textarea>
-              <button type="submit" id="sendBtn" class="btn-primary">
-                <span>Send</span>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              </button>
-              <button type="button" id="stopBtn" class="btn-danger hidden" title="Cancel current request (Esc)">⏹ Cancel</button>
+              <textarea id="questionInput" rows="1" placeholder="Ask about VPN, MFA, Outlook, software access, or tickets… (Enter to send)" maxlength="3000"></textarea>
+              <div class="composer-btns">
+                <button type="submit" id="sendBtn" class="btn btn-primary btn-md">Send</button>
+                <button type="button" id="stopBtn" class="btn btn-danger btn-md hidden">Stop</button>
+              </div>
             </form>
-            <div class="composer-hint">PII is automatically redacted before LLM calls &amp; logs. <kbd>Ctrl</kbd>+<kbd>K</kbd> focus • <kbd>Esc</kbd> cancel.</div>
+            <div class="composer-foot muted small">PII is automatically redacted before LLM calls &amp; logs. Press <kbd>Esc</kbd> to cancel streaming.</div>
           </div>
         </div>
 
-        <!-- Reasoning Trace Sidebar -->
-        <aside id="tracePanel" class="trace-panel">
-          <div class="trace-header">
-            <h3>Reasoning Trace</h3>
-            <span id="traceSourceBadge" class="badge neutral">Idle</span>
+        <aside id="evidencePanel" class="evidence-panel">
+          <div class="panel-head-tabs">
+            <button type="button" class="panel-tab active" data-ptab="passport">Citations <span id="citeCountBadge" class="mini-pill">0</span></button>
+            <button type="button" class="panel-tab" data-ptab="trace">Reasoning Trace</button>
           </div>
-          <p class="muted small">Live LangGraph execution timeline: Guardrails → Route → Retrieve → Grade → Verify.</p>
-          <div id="traceTimeline" class="trace-timeline">
-            <div class="trace-empty">Send a message to inspect the agent's decision path, latency, and confidence score.</div>
+
+          <div id="ptab-passport" class="ptab-body">
+            <div id="passportList" class="stack-list">
+              <div class="muted small">Ask a question to inspect retrieved source documents, sections, ACL tags, and snippets.</div>
+            </div>
           </div>
-          <div class="trace-stats">
-            <div class="mini-stat"><span>Confidence</span><strong id="statConfidence">—</strong></div>
-            <div class="mini-stat"><span>Latency</span><strong id="statLatency">—</strong></div>
-            <div class="mini-stat"><span>Intent</span><strong id="statIntent">—</strong></div>
-            <div class="mini-stat"><span>Urgency</span><strong id="statUrgency">—</strong></div>
+
+          <div id="ptab-trace" class="ptab-body hidden">
+            <div class="trace-summary-card">
+              <div class="trace-row-top">
+                <span class="mono-label" style="margin:0;">EXECUTION SUMMARY</span>
+                <span id="traceSourceBadge" class="badge badge-neutral">IDLE</span>
+              </div>
+              <div class="pipeline-pills">
+                <span id="node-guard" class="pnode">Guard</span>
+                <span id="node-route" class="pnode">Route</span>
+                <span id="node-retrieve" class="pnode">Retrieve</span>
+                <span id="node-verify" class="pnode">Verify</span>
+                <span id="node-act" class="pnode">Act</span>
+              </div>
+              <div class="conf-bar-wrap">
+                <div class="conf-bar-head"><span>Confidence</span><strong id="statConfidence">—</strong></div>
+                <div class="conf-track"><div id="gaugeFill" class="conf-fill" style="width:0%"></div></div>
+              </div>
+              <div class="trace-stats-grid">
+                <div><span class="muted small">Latency</span><strong id="statLatency" class="mono-sm">—</strong></div>
+                <div><span class="muted small">Intent</span><strong id="statIntent" class="mono-sm">—</strong></div>
+                <div><span class="muted small">Urgency</span><strong id="statUrgency" class="mono-sm">—</strong></div>
+              </div>
+            </div>
+
+            <div id="traceTimeline" class="trace-list">
+              <div class="muted small">Live LangGraph execution timeline will stream here.</div>
+            </div>
           </div>
         </aside>
       </section>
 
-      <!-- VIEW 2: TICKETS -->
-      <section id="view-tickets" class="view page-pad">
-        <div class="section-head">
+      <!-- =================================================================
+           VIEW 3: SUPPORT TICKETS
+           ================================================================= -->
+      <section id="view-requests" class="view page-wrap">
+        <div class="page-head">
           <div>
-            <h3>ITSM Support Tickets</h3>
-            <p class="muted">Live mock ServiceNow/Jira queue backed by SQLite.</p>
+            <h1 class="page-title">Support Tickets</h1>
+            <p class="muted">SQLite mock ITSM tickets and L2 auto-escalated context summaries.</p>
           </div>
-          <button id="openTicketModalBtn" class="btn-primary">+ Create Ticket</button>
+          <button type="button" id="openTicketModalBtn" class="btn btn-primary btn-md">+ New Ticket</button>
         </div>
 
-        <div class="filter-bar">
+        <div class="toolbar">
           <select id="ticketStatusFilter">
-            <option value="">All Statuses</option>
-            <option value="open">Open</option>
-            <option value="in_progress">In Progress</option>
-            <option value="escalated">Escalated</option>
-            <option value="resolved">Resolved</option>
-            <option value="closed">Closed</option>
+            <option value="">All Statuses</option><option value="open">Open</option><option value="in_progress">In Progress</option><option value="escalated">Escalated</option><option value="resolved">Resolved</option><option value="closed">Closed</option>
           </select>
           <select id="ticketPriorityFilter">
-            <option value="">All Priorities</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
+            <option value="">All Priorities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
           </select>
-          <label class="checkbox-inline"><input type="checkbox" id="ticketMineFilter" /> My tickets only</label>
-          <button id="refreshTicketsBtn" class="btn-ghost sm">Refresh</button>
+          <label class="check-label"><input type="checkbox" id="ticketMineFilter" /> My tickets only</label>
+          <button type="button" id="refreshTicketsBtn" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
 
-        <div class="table-card">
+        <div class="card table-wrap">
           <table class="data-table">
-            <thead>
-              <tr><th>ID</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>Created By</th><th>Assigned</th></tr>
-            </thead>
+            <thead><tr><th>Ticket ID</th><th>Title</th><th>Priority</th><th>Category</th><th>Status</th><th>Created By</th><th>Created</th></tr></thead>
             <tbody id="ticketsTableBody"></tbody>
           </table>
         </div>
       </section>
 
-      <!-- VIEW 3: KNOWLEDGE BASE -->
-      <section id="view-knowledge" class="view page-pad">
-        <div class="section-head">
+      <!-- =================================================================
+           VIEW 4: KNOWLEDGE BASE (Docs + Upload + Compare + Retrieval Inspector)
+           ================================================================= -->
+      <section id="view-knowledge" class="view page-wrap">
+        <div class="page-head">
           <div>
-            <h3>Enterprise Knowledge Base</h3>
-            <p class="muted">ACL-tagged documents indexed for hybrid Vector + BM25 retrieval.</p>
+            <h1 class="page-title">Knowledge Base</h1>
+            <p class="muted">ACL-filtered IT handbooks, document ingestion, policy comparison, and hybrid retrieval test.</p>
           </div>
           <div class="btn-group">
-            <button id="reindexBtn" class="btn-ghost sm admin-strict">↻ Re-index Sample KB</button>
-            <button id="openUploadModalBtn" class="btn-primary agent-or-admin">+ Upload Document</button>
+            <button type="button" id="openCompareModalBtn" class="btn btn-secondary btn-md">Compare Docs</button>
+            <button type="button" id="reindexBtn" class="btn btn-secondary btn-md admin-strict">↻ Re-index KB</button>
+            <button type="button" id="openUploadModalBtn" class="btn btn-primary btn-md agent-or-admin">+ Upload Doc</button>
           </div>
         </div>
-        <div id="kbSummaryBar" class="kpi-strip"></div>
-        <div class="table-card">
+
+        <div id="kbSummaryBar" class="kpi-grid"></div>
+
+        <div class="card panel-box" style="margin-bottom:16px;">
+          <div class="panel-head"><h3>Hybrid Retrieval Inspector (Pinecone + BM25 RRF)</h3></div>
+          <form id="debugForm" class="toolbar" style="margin-bottom:10px;">
+            <input id="debugQuery" type="text" placeholder="Test any retrieval query (e.g. Zebra printer ZP-04 or Severity-1 containment)" style="flex:1;min-width:240px;" required />
+            <select id="debugRoleOverride" class="admin-strict" style="max-width:210px;">
+              <option value="">Role: Current</option>
+              <option value="employee">Simulate: employee</option>
+              <option value="it_agent">Simulate: it_agent</option>
+              <option value="admin">Simulate: admin</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-md">Test Retrieval</button>
+          </form>
+          <div id="debugMeta" class="muted small" style="margin-bottom:8px;"></div>
+          <div id="debugResults" class="stack-list"></div>
+        </div>
+
+        <div id="kbShelfGrid" class="kb-grid"></div>
+      </section>
+
+      <!-- =================================================================
+           VIEW 5: TRIAGE BOARD (Kanban - IT Agent + Admin)
+           ================================================================= -->
+      <section id="view-inbox" class="view page-wrap">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">IT Triage Board</h1>
+            <p class="muted">Move open incidents and L2 escalations across resolution stages.</p>
+          </div>
+          <button type="button" id="refreshKanbanBtn" class="btn btn-secondary btn-md">↻ Refresh Board</button>
+        </div>
+        <div id="ticketsKanbanWrap" class="kanban-board"></div>
+      </section>
+
+      <!-- =================================================================
+           VIEW 6: APPROVALS QUEUE (IT Agent + Admin)
+           ================================================================= -->
+      <section id="view-approvals" class="view page-wrap">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">HITL Approvals Queue</h1>
+            <p class="muted">Risky write tools paused for human decision. Password resets require Admin sign-off.</p>
+          </div>
+          <button type="button" id="refreshApprovalsBtn" class="btn btn-secondary btn-md">↻ Refresh</button>
+        </div>
+        <div id="approvalsList" class="stack-list"></div>
+      </section>
+
+      <!-- =================================================================
+           VIEW 7: ANALYTICS & KNOWLEDGE GAPS (IT Agent + Admin)
+           ================================================================= -->
+      <section id="view-insights" class="view page-wrap">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Analytics &amp; Knowledge Gaps</h1>
+            <p class="muted">Deflection KPIs, answer sources, user feedback, and questions lacking KB coverage.</p>
+          </div>
+          <button type="button" id="refreshInsightsBtn" class="btn btn-secondary btn-md">↻ Refresh</button>
+        </div>
+        <div id="opsKpis" class="kpi-grid"></div>
+        <div class="charts-grid">
+          <div class="card panel-box"><h3>Answer Source Breakdown</h3><canvas id="sourceChart" height="190"></canvas></div>
+          <div class="card panel-box"><h3>Top Ticket Categories</h3><canvas id="categoryChart" height="190"></canvas></div>
+        </div>
+        <div class="two-col">
+          <div class="card panel-box">
+            <div class="panel-head"><h3>Knowledge Gaps (Web Fallback / Abstain)</h3></div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th>Time</th><th>User</th><th>Source</th><th>Question</th></tr></thead><tbody id="gapsTableBody"></tbody></table></div>
+          </div>
+          <div class="card panel-box">
+            <div class="panel-head"><h3>Recent User Feedback</h3></div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th>Time</th><th>User</th><th>Rating</th><th>Comment</th></tr></thead><tbody id="feedbackTableBody"></tbody></table></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           VIEW 8: USERS & RBAC (Admin Strict)
+           ================================================================= -->
+      <section id="view-users" class="view page-wrap">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Users &amp; RBAC</h1>
+            <p class="muted">Inspect registered accounts and manage Employee, IT Agent, and Admin roles.</p>
+          </div>
+          <button type="button" id="refreshUsersBtn" class="btn btn-secondary btn-md">↻ Refresh</button>
+        </div>
+        <div class="card table-wrap">
           <table class="data-table">
-            <thead>
-              <tr><th>Document</th><th>Category</th><th>Owner</th><th>ACL</th><th>Chunks</th><th>Updated</th><th class="admin-strict">Action</th></tr>
-            </thead>
-            <tbody id="kbTableBody"></tbody>
+            <thead><tr><th>Username</th><th>Full Name</th><th>Work Email</th><th>Department</th><th>Role</th><th>Change Role</th></tr></thead>
+            <tbody id="usersTableBody"></tbody>
           </table>
         </div>
       </section>
 
-      <!-- VIEW 4: ADMIN DASHBOARD -->
-      <section id="view-admin" class="view page-pad">
-        <div class="section-head">
+      <!-- =================================================================
+           VIEW 9: AUDIT LOG (Admin Strict)
+           ================================================================= -->
+      <section id="view-audit" class="view page-wrap">
+        <div class="page-head">
           <div>
-            <h3>Admin Observability &amp; Governance</h3>
-            <p class="muted">Deflection KPIs, approvals queue, full audit log, feedback, and knowledge gaps.</p>
+            <h1 class="page-title">Security Audit Log</h1>
+            <p class="muted">Every chat answer, tool call, approval decision, KB ingestion, and PII redaction event.</p>
           </div>
-          <div class="btn-group">
-            <button id="refreshAdminBtn" class="btn-ghost sm">Refresh</button>
-            <button id="exportAuditBtn" class="btn-primary sm admin-strict">Export Audit CSV</button>
+          <button type="button" id="exportAuditBtn" class="btn btn-primary btn-md">↓ Export CSV</button>
+        </div>
+        <div class="toolbar">
+          <input id="auditSearch" type="text" placeholder="Search events, users, or queries…" style="flex:1;min-width:220px;" />
+          <select id="auditEventFilter" style="max-width:200px;">
+            <option value="">All Events</option><option value="chat_answer">chat_answer</option><option value="tool_call">tool_call</option><option value="approval_decision">approval_decision</option><option value="kb_ingest">kb_ingest</option><option value="auth_register">auth_register</option>
+          </select>
+          <button type="button" id="applyAuditFilter" class="btn btn-secondary btn-sm">Apply</button>
+        </div>
+        <div class="card table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Time</th><th>User</th><th>Event</th><th>Source</th><th>Confidence</th><th>Latency</th></tr></thead>
+            <tbody id="auditTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           VIEW 10: SYSTEM SETTINGS & EVALUATION SUITE (Admin Strict)
+           ================================================================= -->
+      <section id="view-eval" class="view page-wrap">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">System Tuning &amp; Evaluation</h1>
+            <p class="muted">Tune RAG thresholds, monitor container memory, and run the 22-case golden evaluation suite.</p>
           </div>
+          <button type="button" id="runEvalBtn" class="btn btn-primary btn-md">▶ Run 22-Case Eval</button>
         </div>
 
-        <div id="adminKpis" class="kpi-grid"></div>
+        <div id="adminSysRow" class="kpi-grid"></div>
 
-        <div class="charts-grid">
-          <div class="chart-card">
-            <h4>Answer Source Breakdown</h4>
-            <canvas id="sourceChart" height="220"></canvas>
-          </div>
-          <div class="chart-card">
-            <h4>Top Ticket Categories</h4>
-            <canvas id="categoryChart" height="220"></canvas>
-          </div>
+        <div class="card panel-box" style="margin-bottom:18px;">
+          <div class="panel-head"><h3>Runtime RAG Configuration</h3></div>
+          <form id="settingsForm" class="settings-grid">
+            <div class="field">
+              <label for="setThreshold">Groundedness Threshold: <strong id="threshValLabel">0.55</strong></label>
+              <input id="setThreshold" type="range" min="0.2" max="0.9" step="0.05" value="0.55" />
+            </div>
+            <div class="field">
+              <label for="setTopK">Top-K Chunks</label>
+              <input id="setTopK" type="number" min="1" max="10" value="4" />
+            </div>
+            <label class="check-label"><input type="checkbox" id="setHybrid" checked /> Hybrid Search (Vector + BM25)</label>
+            <label class="check-label"><input type="checkbox" id="setWeb" checked /> Tavily Web Fallback</label>
+            <div><button type="submit" class="btn btn-primary btn-md">Save Settings</button></div>
+          </form>
         </div>
 
-        <div class="tabs">
-          <button class="tab-btn active admin-strict" data-tab="audit">Audit Log</button>
-          <button class="tab-btn" data-tab="approvals">Approvals Queue</button>
-          <button class="tab-btn" data-tab="feedback">Feedback</button>
-          <button class="tab-btn" data-tab="gaps">Knowledge Gaps</button>
-        </div>
+        <div id="evalSummaryBox" class="card panel-box muted small" style="margin-bottom:14px;">Click "Run 22-Case Eval" above to benchmark routing, groundedness, and prompt-injection defense live.</div>
 
-        <div id="tab-audit" class="tab-panel active">
-          <div class="filter-bar">
-            <input id="auditSearch" type="text" placeholder="Search questions or outputs…" />
-            <select id="auditEventFilter">
-              <option value="">All Events</option>
-              <option value="chat_answer">chat_answer</option>
-              <option value="tool_call">tool_call</option>
-              <option value="approval_decision">approval_decision</option>
-              <option value="kb_ingest">kb_ingest</option>
-            </select>
-            <button id="applyAuditFilter" class="btn-ghost sm">Filter</button>
-          </div>
-          <div class="table-card">
-            <table class="data-table">
-              <thead><tr><th>Time</th><th>User</th><th>Event</th><th>Question / Action</th><th>Source</th><th>Conf</th><th>Latency</th><th>PII</th></tr></thead>
-              <tbody id="auditTableBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div id="tab-approvals" class="tab-panel">
-          <div id="approvalsList" class="approvals-grid"></div>
-        </div>
-
-        <div id="tab-feedback" class="tab-panel">
-          <div class="table-card">
-            <table class="data-table">
-              <thead><tr><th>Time</th><th>User</th><th>Rating</th><th>Question</th><th>Source</th><th>Comment</th></tr></thead>
-              <tbody id="feedbackTableBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div id="tab-gaps" class="tab-panel">
-          <div class="table-card">
-            <table class="data-table">
-              <thead><tr><th>Time</th><th>User</th><th>Question</th><th>Reason</th><th>Conf</th><th>Comment</th></tr></thead>
-              <tbody id="gapsTableBody"></tbody>
-            </table>
-          </div>
+        <div class="card table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Case ID</th><th>Category</th><th>Expected</th><th>Actual</th><th>Conf</th><th>Latency</th><th>Status</th></tr></thead>
+            <tbody id="evalTableBody"></tbody>
+          </table>
         </div>
       </section>
     </div>
   </div>
 
-  <!-- MODAL: CREATE TICKET -->
-  <div id="ticketModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ticketModalTitle">
+  <!-- MODALS & DRAWERS -->
+  <div id="cmdModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="ticketModalTitle">Create Support Ticket</h3>
-        <button class="icon-btn" data-close="ticketModal">×</button>
-      </div>
+      <div class="modal-head"><h3>Quick Jump</h3><button type="button" class="btn-icon" data-close="cmdModal">×</button></div>
+      <input id="cmdInput" type="text" placeholder="Type a page or policy filename…" style="margin-bottom:10px;" />
+      <div id="cmdList" class="stack-list"></div>
+    </div>
+  </div>
+
+  <div id="ticketModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head"><h3>Create Support Ticket</h3><button type="button" class="btn-icon" data-close="ticketModal">×</button></div>
       <form id="createTicketForm" class="stack-form">
-        <label>Title<input id="tTitle" required placeholder="Short summary of the issue" /></label>
-        <label>Description<textarea id="tDesc" rows="3" required placeholder="Steps tried, error message, device details…"></textarea></label>
-        <div class="two-col">
-          <label>Priority
-            <select id="tPriority">
-              <option value="low">Low</option>
-              <option value="medium" selected>Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
-          </label>
-          <label>Category
-            <select id="tCategory">
-              <option>VPN &amp; Network</option>
-              <option>Identity &amp; Access</option>
-              <option>Security &amp; MFA</option>
-              <option>Software Access</option>
-              <option>Hardware &amp; Printers</option>
-              <option>Email</option>
-              <option>Collaboration</option>
-              <option>Onboarding</option>
-              <option>General</option>
-            </select>
-          </label>
+        <div class="field"><label for="tTitle">Title</label><input id="tTitle" required placeholder="Short summary of the issue" /></div>
+        <div class="field"><label for="tDesc">Description</label><textarea id="tDesc" rows="3" required placeholder="Steps tried, error message, device details…"></textarea></div>
+        <div class="grid-2">
+          <div class="field"><label for="tPriority">Priority</label><select id="tPriority"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="critical">Critical</option></select></div>
+          <div class="field"><label for="tCategory">Category</label><select id="tCategory"><option>VPN &amp; Network</option><option>Identity &amp; Access</option><option>Security &amp; MFA</option><option>Software Access</option><option>Hardware &amp; Printers</option><option>Email</option><option>Collaboration</option><option>Onboarding</option><option>General</option></select></div>
         </div>
-        <button type="submit" class="btn-primary full">Submit Ticket</button>
+        <button type="submit" class="btn btn-primary btn-lg full">Submit Ticket</button>
       </form>
     </div>
   </div>
 
-  <!-- MODAL: UPLOAD DOCUMENT -->
-  <div id="uploadModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+  <div id="uploadModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="uploadModalTitle">Upload Company Document</h3>
-        <button class="icon-btn" data-close="uploadModal">×</button>
-      </div>
+      <div class="modal-head"><h3>Upload Policy Document</h3><button type="button" class="btn-icon" data-close="uploadModal">×</button></div>
       <form id="uploadForm" class="stack-form">
-        <p class="muted small">Upload PDF, TXT, Markdown, or DOCX. Chunks are indexed into the hybrid KB immediately.</p>
-        <label>File<input id="uFile" type="file" accept=".pdf,.txt,.md,.docx" required /></label>
-        <div class="two-col">
-          <label>Category<input id="uCategory" value="IT Policy" required /></label>
-          <label>Access Level (ACL)
-            <select id="uAccess">
-              <option value="employee">employee (All Staff)</option>
-              <option value="it_agent">it_agent (IT Staff)</option>
-              <option value="admin">admin (Restricted)</option>
-            </select>
-          </label>
+        <p class="muted small">Upload PDF, TXT, Markdown, or DOCX. Indexed into Pinecone &amp; BM25 immediately.</p>
+        <div class="field"><label for="uFile">File</label><input id="uFile" type="file" accept=".pdf,.txt,.md,.docx" required /></div>
+        <div class="grid-2">
+          <div class="field"><label for="uCategory">Category</label><input id="uCategory" value="IT Policy" required /></div>
+          <div class="field"><label for="uAccess">Access Level (ACL)</label>
+            <select id="uAccess"><option value="employee">employee (All Staff)</option><option value="it_agent">it_agent (IT Staff)</option><option value="admin" class="admin-strict">admin (Restricted)</option></select>
+          </div>
         </div>
-        <button type="submit" class="btn-primary full">Index Document</button>
+        <button type="submit" class="btn btn-primary btn-lg full">Index Document</button>
         <div id="uploadStatus" class="muted small"></div>
       </form>
     </div>
   </div>
 
-  <!-- DRAWER: TICKET DETAIL -->
-  <div id="ticketDrawer" class="drawer hidden">
-    <div class="drawer-head">
-      <h3 id="drawerTicketId">INC-000000</h3>
-      <button class="icon-btn" id="closeDrawerBtn">×</button>
+  <div id="compareModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head"><h3>Compare Policy Documents</h3><button type="button" class="btn-icon" data-close="compareModal">×</button></div>
+      <div class="toolbar">
+        <select id="diffFileA"></select>
+        <span class="muted">vs</span>
+        <select id="diffFileB"></select>
+        <button type="button" id="runDiffBtn" class="btn btn-primary btn-md">Compare</button>
+      </div>
+      <div id="diffStats" class="mono-sm muted" style="margin-bottom:8px;"></div>
+      <div id="diffOutput" class="diff-box"><div class="muted small">Select two policy documents above and click Compare.</div></div>
     </div>
+  </div>
+
+  <div id="docViewerModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head"><h3 id="docViewerTitle">Policy Document</h3><button type="button" class="btn-icon" data-close="docViewerModal">×</button></div>
+      <div id="docViewerMeta" class="doc-meta-row"></div>
+      <pre id="docViewerBody" class="doc-viewer-pre"></pre>
+    </div>
+  </div>
+
+  <div id="ticketDrawer" class="drawer hidden">
+    <div class="drawer-head"><h3 id="drawerTicketId">INC-000000</h3><button type="button" class="btn-icon" id="closeDrawerBtn">×</button></div>
     <div id="drawerBody" class="drawer-body"></div>
   </div>
 
-  <script src="/static/js/app.js"></script>
+  <script src="/static/js/app.js?v=resolveiq3"></script>
 </body>
 </html>

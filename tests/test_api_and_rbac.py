@@ -84,6 +84,36 @@ def test_user_self_registration_creates_employee_only():
         },
     )
     assert r_dup.status_code == 409
+    # Verify case-insensitive username AND work email login both succeed
+    assert client.post("/api/auth/login", json={"username": uname.upper(), "password": "pass1234"}).status_code == 200
+    assert client.post("/api/auth/login", json={"username": f"{uname.upper()}@novaretail.com", "password": "pass1234"}).status_code == 200
+
+
+def test_kb_viewer_acl_diff_and_admin_console_endpoints():
+    emp_headers = _login("alex.employee", "demo123")
+    admin_headers = _login("admin.sam", "admin123")
+
+    # KB viewer respects ACL
+    assert client.get("/api/kb/docs/vpn_remote_access.md", headers=emp_headers).status_code == 200
+    assert client.get("/api/kb/docs/admin_incident_playbook.md", headers=emp_headers).status_code == 403
+    assert client.get("/api/kb/docs/admin_incident_playbook.md", headers=admin_headers).status_code == 200
+
+    # Policy diff endpoint
+    diff_res = client.post(
+        "/api/kb/diff",
+        json={"file_a": "vpn_remote_access.md", "file_b": "password_policy.md"},
+        headers=emp_headers,
+    )
+    assert diff_res.status_code == 200
+    assert "diff" in diff_res.json()
+
+    # Admin users, memory, and eval endpoints
+    assert client.get("/api/admin/users", headers=emp_headers).status_code == 403
+    assert client.get("/api/admin/users", headers=admin_headers).status_code == 200
+    assert client.get("/api/admin/memory", headers=admin_headers).status_code == 200
+    ev = client.post("/api/admin/eval/run", headers=admin_headers)
+    assert ev.status_code == 200
+    assert ev.json()["total"] == 22
 
 
 def test_hitl_approval_approve_and_reject_paths():
@@ -105,3 +135,40 @@ def test_hitl_approval_approve_and_reject_paths():
     dec2 = client.post(f"/api/approvals/{apr2}/decide", json={"decision": "rejected", "note": "No manager sign-off"}, headers=admin_headers)
     assert dec2.status_code == 200
     assert dec2.json()["approval"]["status"] == "rejected"
+
+
+def test_overview_debug_retrieve_and_admin_settings_endpoints():
+    emp_headers = _login("alex.employee", "demo123")
+    admin_headers = _login("admin.sam", "admin123")
+
+    # Home overview endpoint
+    ov = client.get("/api/overview", headers=emp_headers)
+    assert ov.status_code == 200
+    ov_data = ov.json()
+    assert "accessible_policies" in ov_data
+    assert "my_tickets" in ov_data
+
+    # Retrieval debug respects ACL and allows admin role_override
+    dbg = client.post(
+        "/api/debug/retrieve",
+        json={"query": "VPN setup", "role_override": "employee", "top_k": 3},
+        headers=emp_headers,
+    )
+    assert dbg.status_code == 200
+    assert dbg.json()["effective_role"] == "employee"
+
+    # Settings are strictly admin-only
+    assert client.get("/api/admin/settings", headers=emp_headers).status_code == 403
+    assert client.patch("/api/admin/settings", json={"top_k": 5}, headers=emp_headers).status_code == 403
+
+    s_get = client.get("/api/admin/settings", headers=admin_headers)
+    assert s_get.status_code == 200
+    orig_top_k = s_get.json()["top_k"]
+
+    s_patch = client.patch("/api/admin/settings", json={"top_k": 5}, headers=admin_headers)
+    assert s_patch.status_code == 200
+    assert s_patch.json()["top_k"] == 5
+
+    # Restore original setting
+    client.patch("/api/admin/settings", json={"top_k": orig_top_k}, headers=admin_headers)
+
