@@ -24,15 +24,15 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> Guardrails: Question
-    Guardrails --> Blocked: Injection Detected
+    Guardrails --> Blocked: Injection / Spoofing / Destructive Cmd
     Guardrails --> Router: Redacted Question
-    Router --> DirectAnswer: greeting / out_of_scope
+    Router --> DirectAnswer: greeting / capabilities / out_of_scope
     Router --> Clarify: vague request
     Router --> ToolNode: action intent
-    ToolNode --> ExecuteRead: risk=read
+    ToolNode --> ExecuteRead: risk=read (incl. INC-/APR- lookup)
     ToolNode --> PauseHITL: risk=write
-    PauseHITL --> Approved: Admin/User Approves
-    PauseHITL --> Rejected: Admin/User Rejects
+    PauseHITL --> Approved: IT Agent (software) / Admin (all)
+    PauseHITL --> Rejected: IT Agent / Admin / Requester Cancels
     Router --> RetrieveKB: kb intent
     RetrieveKB --> GradeKB: Hybrid + ACL filtered
     GradeKB --> GenerateKB: GOOD
@@ -66,9 +66,9 @@ sequenceDiagram
     participant V as vectorstore.py
     participant D as SQLite (audit_log)
     U->>A: POST question + Bearer JWT
-    A->>G: redact_pii() + detect_injection()
-    G-->>A: Clean redacted query
     A->>W: ask(question, user, thread_id, history)
+    W->>G: redact_pii() + detect_injection() + detect_access_abuse()
+    G-->>W: Redacted query / security block
     W->>V: retrieve_documents(query, role)
     V-->>W: ACL-filtered hybrid chunks + scores
     W-->>A: Answer + citations + confidence + trace_steps

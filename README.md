@@ -10,23 +10,23 @@
 
 **ResolveIQ** is an Agentic RAG IT Support Copilot designed for enterprise service desks (modeled for **NovaRetail**). Instead of a linear `Retrieve → Generate` chatbot, it follows a **Retrieve → Reason → Act** loop:
 
-1. **Retrieve (Trusted Private KB First):** Hybrid search combining **Pinecone** dense vectors (`sentence-transformers/all-MiniLM-L6-v2`, 384-dim local CPU embeddings) + **BM25** keyword ranking fused via **Reciprocal Rank Fusion (RRF)**, filtered by document **ACL** (`employee`, `it_agent`, `admin`).
+1. **Retrieve (Trusted Private KB First):** Hybrid search combining **Pinecone** dense vectors (cloud **`llama-text-embed-v2`** 384-dim via Pinecone Inference on Render, or local **`all-MiniLM-L6-v2`** 384-dim HuggingFace CPU embeddings) + **BM25** keyword ranking fused via **Reciprocal Rank Fusion (RRF)**, filtered by document **ACL** (`employee`, `it_agent`, `admin`).
 2. **Reason (Guardrails & Verification):**
-   - **PII Redaction** & **Prompt-Injection Defence** before LLM calls and audit logging.
-   - Intent & urgency routing (`greeting`, `how_to`, `incident`, `access_request`, `ticket_status`, `clarify`, `out_of_scope`).
+   - **PII Redaction**, **Prompt-Injection Defence**, **Privilege-Spoofing / ACL-Probe Blocking**, and **Bulk Destructive-Command Blocking** before LLM calls and audit logging.
+   - Intent & urgency routing (`greeting`, `capabilities`, `how_to`, `incident`, `access_request`, `ticket_status`, `clarify`, `out_of_scope`) with policy-vs-action disambiguation.
    - Evidence grading → **Tavily** web fallback (with external-source warning) → bounded query rewrite & retry → post-generation **groundedness check** → honest abstention + **L2 escalation** with auto-summary.
-3. **Act (Governed ITSM Tools):** Modular allow-listed tool registry (`app/tools/`) backed by SQLite mock ITSM. Low-risk `read` tools auto-execute; risky `write` tools (`reset_password`, `request_software_access`) pause for **Human-in-the-Loop (HITL)** Approve/Reject decisions.
+3. **Act (Governed ITSM Tools):** Modular allow-listed tool registry (`app/tools/`) backed by SQLite mock ITSM. Low-risk `read` tools auto-execute (including both `INC-...` ticket and `APR-...` approval status lookups); risky `write` tools (`reset_password`, `request_software_access`) pause for tiered **Human-in-the-Loop (HITL)** approval (`employee` cannot self-approve; `it_agent` approves software access; `admin` approves password resets & everything).
 
 ---
 
 ## Key Features
 
-- **Agentic RAG + Web Fallback:** Groq LLM (`openai/gpt-oss-20b`), local 384-dim HuggingFace embeddings (zero OpenAI key required), Pinecone + BM25 hybrid retrieval, Tavily fallback, and inline `[1],[2]` source citation cards.
-- **Human-in-the-Loop Governance:** Durable SQLite-backed `approvals` queue with Approve/Reject cards in chat and Admin Queue, plus double-decision protection.
-- **Enterprise Security:** JWT authentication (`employee`, `it_agent`, `admin`), endpoint RBAC (`403`), KB ACL filtering, regex PII redaction, indirect prompt-injection sanitization, sliding-window rate limiting (`429`), and security headers.
-- **ITSM & Knowledge Management:** 6 modular tools (`create_ticket`, `check_ticket_status`, `list_my_tickets`, `reset_password`, `request_software_access`, `escalate_to_l2`), ticket drawer, and live `.pdf`/`.txt`/`.md`/`.docx` upload & re-index.
-- **Observability & Evaluation:** Admin dashboard (Chart.js), per-request latency/token/cost tracking, filterable audit log with CSV export, feedback loop, Knowledge Gap Report, and a 22-case evaluation harness ([docs/EVAL_RESULTS.md](docs/EVAL_RESULTS.md)).
-- **Modern SaaS UI:** Dark/light themes, SSE streaming chat, markdown + copyable code blocks, live Reasoning Trace timeline, and mobile responsiveness.
+- **Agentic RAG + Web Fallback:** Groq LLM (`openai/gpt-oss-20b`), 384-dim embeddings (cloud Pinecone Inference `llama-text-embed-v2` or local HuggingFace `all-MiniLM-L6-v2`, zero OpenAI key required), Pinecone + BM25 hybrid retrieval, Tavily fallback, and inline `[1],[2]` source citation cards.
+- **Tiered Human-in-the-Loop Governance:** Durable SQLite-backed `approvals` queue with Approve/Reject cards in chat and Approvals Queue, double-decision protection, strict non-self-approval RBAC (`it_agent`: software access; `admin`: password resets & all), **`My Approval Requests`** status table, and chat `APR-...` status lookups.
+- **Enterprise Security:** JWT auth + self-registration (`employee`-only, case-insensitive username/email login), 3-tier endpoint RBAC (`403`), KB ACL filtering, regex PII redaction, indirect prompt-injection sanitization, privilege-spoofing & destructive-command blocking, sliding-window rate limiting (`429`), and security headers.
+- **ITSM & Knowledge Management:** 6 modular tools (`create_ticket`, `check_ticket_status` for `INC-...`/`APR-...`, `list_my_tickets`, `reset_password`, `request_software_access`, `escalate_to_l2`), Kanban **Triage Board**, live `.pdf`/`.txt`/`.md`/`.docx` upload, **Compare Docs** diff viewer, **Hybrid Retrieval Inspector**, and sample KB re-index.
+- **Observability & Evaluation:** Analytics dashboard (Chart.js source doughnut & category bar charts synced with live DB), per-request latency/token/cost tracking, filterable audit log with CSV export, feedback loop, Knowledge Gap Report, container RSS memory telemetry, runtime RAG tuning, and a live 22-case evaluation harness ([docs/EVAL_RESULTS.md](docs/EVAL_RESULTS.md)).
+- **Modern ResolveIQ SaaS UI:** Deep Teal + Slate Navy + Amber design system (Light & Dark modes), 10 role-scoped views, SSE streaming chat with **`Stop` / `Esc` cancel**, isolated per-user chat reset on account switch, **`Ctrl+K` Quick Jump**, markdown + copyable code blocks, live Reasoning Trace timeline, and mobile responsiveness.
 
 ---
 
@@ -90,12 +90,12 @@ Exposes port **8080** with automatic `/api/health` healthcheck and persistent `.
 ## Testing & Evaluation
 
 ```bash
-pytest -v                       # 16 unit & integration tests (RBAC, guardrails, HITL, tools)
+pytest -v                       # 25 unit & integration tests (RBAC, guardrails, HITL, tools, APR lookup)
 python scripts/smoke_test.py    # End-to-end smoke check
 python scripts/run_eval.py      # 22-case golden set -> updates docs/EVAL_RESULTS.md
 ```
 
-- **Pytest:** `16/16` passing (`1.27s` in mock mode)
+- **Pytest:** `25/25` passing (mock mode, zero external keys required)
 - **Evaluation (`golden_set.jsonl`, 22 cases):** `22/22 (100.0%)` in offline mock mode; `18/22 (81.8%)` with `86.1%` average confidence in live Groq (`openai/gpt-oss-20b`) + Pinecone mode.
 
 ---
@@ -104,7 +104,7 @@ python scripts/run_eval.py      # 22-case golden set -> updates docs/EVAL_RESULT
 
 ```text
 ├── app/
-│   ├── api/routes.py           # 25 REST & SSE endpoints
+│   ├── api/routes.py           # 36 REST & SSE endpoints
 │   ├── core/                   # config.py, security.py (JWT/RBAC/rate-limit), guardrails.py
 │   ├── db/database.py          # SQLite schema (8 tables, WAL mode)
 │   ├── rag/                    # state.py, vectorstore.py (Hybrid + ACL), workflow.py
