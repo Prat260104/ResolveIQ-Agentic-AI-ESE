@@ -717,6 +717,8 @@ def api_run_eval(mode: str = "fast", user: dict = Depends(require_role("admin"))
     """
     from app.core.config import BASE_DIR
     eval_path = BASE_DIR / "tests" / "eval" / "golden_set.jsonl"
+    if not eval_path.exists():
+        raise HTTPException(status_code=404, detail="Evaluation dataset (tests/eval/golden_set.jsonl) not found in container.")
     cases = [json.loads(ln) for ln in eval_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     demo_emp = {"username": "alex.employee", "role": "employee", "full_name": "Alex Rivera"}
     rows = []

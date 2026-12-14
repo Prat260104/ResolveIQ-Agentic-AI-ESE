@@ -10,5 +10,8 @@ venv
 .venv
 env
 .pytest_cache
-tests
+tests/*
+!tests/eval/
+tests/eval/*
+!tests/eval/golden_set.jsonl
 *.log
