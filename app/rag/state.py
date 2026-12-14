@@ -42,6 +42,15 @@ class GroundednessCheck(BaseModel):
     reason: str = Field(default="")
 
 
+class SupervisorVerdict(BaseModel):
+    decision: Literal["approve", "revise", "escalate", "block"] = Field(
+        description="approve=safe to proceed; revise=missing/invalid params; escalate=send to L2; block=policy violation"
+    )
+    risk_score: float = Field(ge=0.0, le=1.0, default=0.1)
+    reason: str = Field(default="")
+    policy_checks: List[str] = Field(default_factory=list)
+
+
 class AgentState(TypedDict, total=False):
     thread_id: str
     question: str
@@ -74,3 +83,6 @@ class AgentState(TypedDict, total=False):
     escalated_ticket_id: str
     tokens_used: int
     estimated_cost: float
+    supervisor_decision: str
+    supervisor_reason: str
+    supervisor_risk_score: float

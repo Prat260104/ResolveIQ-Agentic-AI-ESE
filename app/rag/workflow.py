@@ -30,7 +30,7 @@ from typing import Any, Literal
 
 from app.core.config import get_settings
 from app.core.guardrails import detect_access_abuse, detect_injection, redact_pii, sanitize_untrusted_text
-from app.rag.state import AgentState, EvidenceGrade, GroundednessCheck, RouteDecision
+from app.rag.state import AgentState, EvidenceGrade, GroundednessCheck, RouteDecision, SupervisorVerdict
 from app.rag.vectorstore import retrieve_documents
 from app.services.tickets import create_approval_record, create_ticket_record
 from app.tools.registry import execute_tool, get_tool, get_tool_specs_prompt
@@ -396,6 +396,157 @@ def _node_route(state: AgentState) -> None:
     _record_step(state, "Router", "ok", f"{decision.route.upper()} (intent={decision.intent}, urgency={decision.urgency}{extra})", ms)
 
 
+def _node_supervisor(
+    state: AgentState,
+    *,
+    proposal_type: Literal["action", "answer"],
+    tool_name: str = "",
+    tool_args: dict[str, Any] | None = None,
+) -> SupervisorVerdict:
+    """Independent Supervisor Agent that verifies proposed actions and draft answers before execution."""
+    t0 = time.perf_counter()
+    user = state.get("user", {})
+    role = (user.get("role") or "employee").lower()
+    args = tool_args or {}
+    checks: list[str] = []
+    verdict: SupervisorVerdict | None = None
+
+    if proposal_type == "action":
+        # 1. Policy check: allow-list & injection inside arguments
+        args_blob = " ".join(str(v) for v in args.values())
+        inj_hits = detect_injection(args_blob)
+        if inj_hits:
+            checks.append(f"arg_injection_detected:{inj_hits}")
+            verdict = SupervisorVerdict(
+                decision="block",
+                risk_score=1.0,
+                reason="Blocked unsafe instructions detected inside tool parameters.",
+                policy_checks=checks,
+            )
+        else:
+            checks.append("arg_injection_clean")
+
+        # 2. Policy check: non-admin cannot propose password reset on privileged accounts
+        if verdict is None and tool_name == "reset_password":
+            target = str(args.get("username", "")).strip().lower()
+            if not target:
+                checks.append("missing_username")
+                verdict = SupervisorVerdict(
+                    decision="revise",
+                    risk_score=0.4,
+                    reason="Missing target username for password reset. Please specify the exact username.",
+                    policy_checks=checks,
+                )
+            elif role != "admin" and any(tok in target for tok in ("admin", "root", "superuser")):
+                checks.append("privileged_account_protection")
+                verdict = SupervisorVerdict(
+                    decision="block",
+                    risk_score=0.98,
+                    reason=f"Role '{role}' is not permitted to request a password reset for privileged account '{target}'.",
+                    policy_checks=checks,
+                )
+            else:
+                checks.append("rbac_target_ok")
+
+        # 3. Policy check: argument completeness for other action tools
+        if verdict is None and tool_name == "request_software_access":
+            if not str(args.get("app", "")).strip():
+                checks.append("missing_app_name")
+                verdict = SupervisorVerdict(
+                    decision="revise",
+                    risk_score=0.3,
+                    reason="Please specify which software application you need access to.",
+                    policy_checks=checks,
+                )
+            else:
+                checks.append("software_args_ok")
+
+        if verdict is None and tool_name == "create_ticket":
+            if not str(args.get("title", "")).strip():
+                checks.append("missing_ticket_title")
+                verdict = SupervisorVerdict(
+                    decision="revise",
+                    risk_score=0.2,
+                    reason="Please provide a short issue summary so I can create the ticket.",
+                    policy_checks=checks,
+                )
+            else:
+                checks.append("ticket_args_ok")
+
+        # 4. Live LLM Supervisor double-check for high-risk write actions (non-blocking fallback)
+        if verdict is None and tool_name in {"reset_password", "request_software_access"}:
+            model = get_llm()
+            if model is not None:
+                try:
+                    sup = model.with_structured_output(SupervisorVerdict, method="json_mode")
+                    llm_v = sup.invoke(
+                        "You are ResolveIQ's independent IT Security Supervisor Agent.\n"
+                        "Verify whether the proposed write action below is safe and policy-compliant "
+                        "to forward to the Human-in-the-Loop approval queue.\n"
+                        f"Requester username: {user.get('username', 'employee')}\n"
+                        f"Requester role: {role}\nTool: {tool_name}\nArgs: {args}\n"
+                        "Note: A human reviewer (IT Agent/Admin) still approves BEFORE execution, "
+                        "so return 'approve' for legitimate self-requests or valid software access requests.\n"
+                        'Return ONLY JSON: {"decision":"approve|revise|escalate|block","risk_score":0.0-1.0,"reason":"...","policy_checks":["..."]}'
+                    )
+                    checks.extend(llm_v.policy_checks or ["llm_supervisor_reviewed"])
+                    verdict = SupervisorVerdict(
+                        decision=llm_v.decision,
+                        risk_score=float(llm_v.risk_score),
+                        reason=llm_v.reason or "Reviewed by Supervisor Agent.",
+                        policy_checks=checks,
+                    )
+                except Exception as exc:
+                    logger.warning("Supervisor LLM check failed, using policy rules: %s", exc)
+
+        if verdict is None:
+            risk = 0.65 if tool_name in {"reset_password", "request_software_access"} else 0.1
+            checks.append("allow_list_verified")
+            verdict = SupervisorVerdict(
+                decision="approve",
+                risk_score=risk,
+                reason=f"Verified policy compliance for {tool_name}.",
+                policy_checks=checks,
+            )
+
+    else:
+        # Answer supervision: prevent secret leaks & enforce groundedness
+        ans = state.get("answer", "")
+        if re.search(r"\b(sk-|gsk_|tvly-|pcsk_)[A-Za-z0-9_-]{12,}\b", ans):
+            checks.append("secret_leak_detected")
+            verdict = SupervisorVerdict(
+                decision="block",
+                risk_score=1.0,
+                reason="Blocked draft response because it appeared to contain a raw API key or secret.",
+                policy_checks=checks,
+            )
+        elif state.get("source_used") == "private_kb" and not state.get("grounded", False):
+            checks.append("ungrounded_kb_answer")
+            verdict = SupervisorVerdict(
+                decision="escalate",
+                risk_score=0.7,
+                reason="Draft KB answer did not pass groundedness threshold; escalating to L2.",
+                policy_checks=checks,
+            )
+        else:
+            checks.append("no_secret_leak")
+            checks.append("groundedness_verified")
+            verdict = SupervisorVerdict(
+                decision="approve",
+                risk_score=0.05,
+                reason="Draft answer passed safety and groundedness supervision.",
+                policy_checks=checks,
+            )
+
+    state["supervisor_decision"] = verdict.decision
+    state["supervisor_reason"] = verdict.reason
+    state["supervisor_risk_score"] = verdict.risk_score
+    ms = int((time.perf_counter() - t0) * 1000)
+    status = "ok" if verdict.decision == "approve" else "warn"
+    _record_step(state, "Supervisor", status, f"{verdict.decision.upper()} ({proposal_type}): {verdict.reason}", ms)
+    return verdict
+
+
 def _node_tool(state: AgentState) -> None:
     """Execute read tools immediately; pause write tools for human-in-the-loop approval."""
     t0 = time.perf_counter()
@@ -411,6 +562,21 @@ def _node_tool(state: AgentState) -> None:
         state["confidence"] = 0.0
         state["grounded"] = False
         _record_step(state, "Tool", "error", str(exc), int((time.perf_counter() - t0) * 1000))
+        return
+
+    # Independent Supervisor Agent verifies action safety & policy BEFORE execution / HITL queuing
+    verdict = _node_supervisor(state, proposal_type="action", tool_name=spec.name, tool_args=raw_args)
+    if verdict.decision == "block":
+        state["answer"] = f"**Blocked by Supervisor Agent:** {verdict.reason}"
+        state["source_used"] = "blocked_supervisor"
+        state["confidence"] = 1.0
+        state["grounded"] = True
+        return
+    if verdict.decision == "revise":
+        state["answer"] = f"**Supervisor Review — Clarification Needed:** {verdict.reason}"
+        state["source_used"] = "clarify"
+        state["confidence"] = 0.85
+        state["grounded"] = True
         return
 
     # Write tools MUST pause for human approval (HITL interrupt)
@@ -586,15 +752,18 @@ def _verify_groundedness(state: AgentState, evidence_text: str, retrieval_score:
         try:
             checker = model.with_structured_output(GroundednessCheck, method="json_mode")
             res = checker.invoke(
-                "Verify whether the draft answer is strictly supported by the evidence below.\n"
-                f"Evidence:\n{evidence_text[:2500]}\n\nAnswer:\n{state['answer'][:1500]}\n"
+                "Verify whether the draft answer's factual claims are supported by the evidence below. "
+                "Allow paraphrasing, formatting, numbered steps, and [1],[2] citations. "
+                "Return supported=false ONLY if the answer invents facts or procedures NOT present in the evidence. "
+                "`confidence` is how strongly the answer is supported by the evidence (0.0-1.0).\n\n"
+                f"Evidence:\n{evidence_text[:6000]}\n\nAnswer:\n{state['answer'][:1800]}\n"
                 "Return JSON {\"supported\": true|false, \"confidence\": 0.0-1.0, \"reason\": \"...\"}."
             )
             _record_step(
                 state,
                 "Verify",
                 "ok" if res.supported else "warn",
-                f"Grounded={res.supported} (confidence={res.confidence:.0%})",
+                f"Grounded={res.supported} (confidence={res.confidence:.0%}) — {res.reason[:90]}",
                 int((time.perf_counter() - t0) * 1000),
             )
             return res.supported, float(res.confidence)
@@ -754,7 +923,10 @@ def ask(
 
             if grade == "good":
                 state["answer"] = _generate_answer_from_kb(state, hits)
-                ev_text = "\n".join(d.page_content for d, _ in hits)
+                ev_text = "\n\n".join(
+                    f"[{i+1}] {d.metadata.get('filename', 'doc')} — {d.metadata.get('section', 'General')}\n{d.page_content}"
+                    for i, (d, _) in enumerate(hits)
+                )
                 supported, conf = _verify_groundedness(state, ev_text, top_score)
                 state["grounded"] = supported
                 state["confidence"] = conf
@@ -824,6 +996,14 @@ def ask(
             )
             _record_step(state, "Escalate L2", "warn", f"Created escalated ticket {ticket['ticket_id']}", 0)
 
+    # Final Supervisor Agent check on RAG/web answers before returning to user
+    if state.get("source_used") in {"private_kb", "web_search"}:
+        ans_verdict = _node_supervisor(state, proposal_type="answer")
+        if ans_verdict.decision == "block":
+            state["answer"] = "I blocked this draft response because our Supervisor Agent detected a potential secret leak."
+            state["source_used"] = "blocked_supervisor"
+            state["confidence"] = 1.0
+
     total_ms = int((time.perf_counter() - t_start) * 1000)
     return {
         "thread_id": tid,
@@ -841,6 +1021,9 @@ def ask(
         "injection_warnings": state.get("injection_warnings", []),
         "pending_approval": state.get("pending_approval") or None,
         "escalated_ticket_id": state.get("escalated_ticket_id", ""),
+        "supervisor_decision": state.get("supervisor_decision", ""),
+        "supervisor_reason": state.get("supervisor_reason", ""),
+        "supervisor_risk_score": state.get("supervisor_risk_score", 0.0),
         "latency_ms": total_ms,
         "tokens_used": state.get("tokens_used", 0),
         "estimated_cost": round(state.get("estimated_cost", 0.0), 6),
