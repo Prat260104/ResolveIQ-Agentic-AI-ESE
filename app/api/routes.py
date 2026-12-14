@@ -708,33 +708,48 @@ def api_admin_memory(user: dict = Depends(require_role("it_agent", "admin"))):
 
 
 @router.post("/admin/eval/run")
-def api_run_eval(user: dict = Depends(require_role("admin"))):
-    """Run the 22-case golden evaluation suite (uses fast mock harness if requested or live mode)."""
+def api_run_eval(mode: str = "fast", user: dict = Depends(require_role("admin"))):
+    """Run the 22-case golden evaluation suite.
+
+    Defaults to `fast` (deterministic offline router/local KB) so cloud hosts
+    like Render never hit the 100s HTTP proxy timeout; pass `?mode=live` for
+    sequential live Groq+Pinecone calls.
+    """
     from app.core.config import BASE_DIR
     eval_path = BASE_DIR / "tests" / "eval" / "golden_set.jsonl"
     cases = [json.loads(ln) for ln in eval_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     demo_emp = {"username": "alex.employee", "role": "employee", "full_name": "Alex Rivera"}
     rows = []
     passed = 0
-    for c in cases:
-        res = ask(c["question"], user=demo_emp)
-        ok = res["source_used"] == c["expected_source"]
-        if ok:
-            passed += 1
-        rows.append({
-            "id": c["id"],
-            "category": c["category"],
-            "expected": c["expected_source"],
-            "actual": res["source_used"],
-            "confidence": res["confidence"],
-            "latency_ms": res["latency_ms"],
-            "passed": ok,
-        })
+    orig_llm = settings.llm_provider
+    orig_vs = settings.vectorstore_provider
+    use_fast = mode != "live"
+    try:
+        if use_fast:
+            settings.llm_provider = "mock"
+            settings.vectorstore_provider = "local"
+        for c in cases:
+            res = ask(c["question"], user=demo_emp)
+            ok = res["source_used"] == c["expected_source"]
+            if ok:
+                passed += 1
+            rows.append({
+                "id": c["id"],
+                "category": c["category"],
+                "expected": c["expected_source"],
+                "actual": res["source_used"],
+                "confidence": res["confidence"],
+                "latency_ms": res["latency_ms"],
+                "passed": ok,
+            })
+    finally:
+        settings.llm_provider = orig_llm
+        settings.vectorstore_provider = orig_vs
     return {
         "total": len(cases),
         "passed": passed,
         "accuracy_pct": round((passed / len(cases)) * 100, 1) if cases else 0.0,
-        "provider": settings.llm_provider,
+        "provider": "fast-deterministic" if use_fast else orig_llm,
         "results": rows,
     }
 
